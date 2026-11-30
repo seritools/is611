@@ -1,0 +1,4 @@
+[workspace]
+resolver = "3"
+members = ["tools/is611", "tools/is611-dev"]
+default-members = ["tools/is611"]

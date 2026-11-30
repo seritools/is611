@@ -1,0 +1,17 @@
+# Lets the logged in desktop user use Innostor IS611 adapters (USB 1F75:0611)
+# with is611 without root.
+#
+# The tool sends its commands through the SCSI generic node (/dev/sgN),
+# which passes vendor commands when opened read-write. The disk node is only
+# needed for "bench".
+#
+# Install:
+#   sudo cp 70-is611.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload
+# then replug the adapter.
+#
+# uaccess only covers local seat sessions. Over SSH, replace TAG+="uaccess"
+# with GROUP="plugdev", MODE="0660" (or any group you are in).
+
+SUBSYSTEM=="scsi_generic", SUBSYSTEMS=="usb", ATTRS{idVendor}=="1f75", ATTRS{idProduct}=="0611", TAG+="uaccess"
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", SUBSYSTEMS=="usb", ATTRS{idVendor}=="1f75", ATTRS{idProduct}=="0611", TAG+="uaccess"
