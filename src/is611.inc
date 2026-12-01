@@ -76,6 +76,7 @@ rom_ld32b_dptr           CODE 3B1Fh
 rom_pata_rw_store_len    CODE 0F7Bh     ; pata_rw_lba28: store length v63..v6A, set DMA count
 rom_pata_rw_set_count    CODE 0FAFh     ; pata_rw_lba28: DMA count R4..R7, direction
 rom_pata_set_xfer_mode   CODE 1FCCh
+rom_request_sense_send   CODE 5245h     ; scsi_request_sense: send 800h (cbw length, max 18), residue
 rom_ld32_dptr_a          CODE 2A58h     ; R4..R6,A = BE32 at @DPTR
 rom_pata_identify_cmd    CODE 4E66h
 rom_pata_bus_init_probe  CODE 59A9h     ; pata_bus_init from the bus probe on
@@ -144,6 +145,7 @@ v65                      DATA 65h
 v66                      DATA 66h
 v6A                      DATA 6Ah
 
+ata_ret                  DATA 76h       ; free in ROM and patch
 wait_cnt                 DATA 77h       ; free in ROM and patch
 
 ; IS611 SFRs (DMA engine; names are guesses)

@@ -305,7 +305,7 @@ L_F264:
         MOV    DPTR,#X_RESIDUE
         LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
-        CLR    A
+        MOV    A,ata_ret                ; 1: CHECK CONDITION, sense from ata_request_sense
         MOV    DPTR,#X_SENSE_CODE
         MOVX   @DPTR,A
 L_F273:
@@ -1104,6 +1104,10 @@ sat_nondata_sata:
         MOV    A,#80h
         MOVX   @DPTR,A
         INC    DPTR
+        MOV    A,cdb2
+        JNB    ACC.5,L_FIS_NO_CK        ; CK_COND: return the ATA registers
+        MOV    ata_ret,#1
+L_FIS_NO_CK:
         MOV    R3,#0
         MOV    A,cdb0
         CJNE   A,#85h,L_FIS_12

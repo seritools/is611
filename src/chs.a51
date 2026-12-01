@@ -312,6 +312,14 @@ chs_apply_request:
 ; the CHS geometry for the capacity, and turn READ(10)/WRITE(10) LBAs into
 ; head, cylinder, sector in CDB bytes 2..5 (byte 6 = sector marks it as CHS).
 chs_cbw:
+        MOV    DPTR,#X_CBW_CDB
+        MOVX   A,@DPTR
+        CJNE   A,#03h,chs_cbw_no_sense
+        MOV    A,ata_ret
+        JZ     chs_cbw_no_sense
+        LJMP   ata_request_sense
+chs_cbw_no_sense:
+        MOV    ata_ret,#0
         MOV    DPTR,#PIO_REQUEST
         MOVX   A,@DPTR
         JNB    ACC.6,chs_cbw_mode_done
@@ -472,6 +480,61 @@ chs_sat_reject:
         MOVX   @DPTR,A
 chs_sat_ret:
         RET
+
+;------------------------------------------------------------------------------
+; ATA status return
+;------------------------------------------------------------------------------
+
+; REQUEST SENSE after an ATA PASS-THROUGH with CK_COND (e.g. SMART RETURN
+; STATUS): fixed format sense with the drive's D2H registers (9030h..), as
+; Linux libata builds it. RECOVERED ERROR, 00/1D: ATA information available.
+ata_request_sense:
+        MOV    ata_ret,#0
+        LCALL  parse_cbw
+        MOV    DPTR,#X_BUF
+        MOV    A,#0F0h                  ; current, fixed format, INFORMATION valid
+        MOVX   @DPTR,A
+        MOV    R3,#0
+ata_sense_byte:
+        MOV    A,R3
+        ADD    A,#LOW (ata_sense_map - ($ + 3))
+        MOVC   A,@A+PC
+        CJNE   A,#30h,ata_sense_cmp
+ata_sense_cmp:
+        JC     ata_sense_store          ; below 30h: constant
+        MOV    DPL,A
+        MOV    DPH,#90h
+        MOVX   A,@DPTR
+ata_sense_store:
+        MOV    B,A
+        MOV    A,R3
+        INC    A
+        MOV    DPL,A
+        MOV    DPH,#HIGH X_BUF
+        MOV    A,B
+        MOVX   @DPTR,A
+        INC    R3
+        CJNE   R3,#17,ata_sense_byte
+        LCALL  rom_request_sense_send
+        CLR    A
+        MOV    DPTR,#X_SENSE_CODE
+        MOVX   @DPTR,A
+        LCALL  rom_usb_ep_halted
+        MOV    A,R7
+        MOV    DPTR,#X_CMD_STATE
+        JZ     ata_sense_done
+        LJMP   L_F941
+ata_sense_done:
+        LJMP   L_F945
+
+; Sense bytes 1..17: constants, or 9030h + n for the D2H FIS registers
+ata_sense_map:
+        DB     0, 01h                   ; RECOVERED ERROR
+        DB     33h, 32h, 37h, 3Ch       ; error, status, device, count
+        DB     0Ah, 0                   ; additional length
+        DB     34h, 35h, 36h            ; LBA low, mid, high
+        DB     0, 1Dh                   ; ASC/ASCQ
+        DB     0, 0, 0, 0
 
 ;------------------------------------------------------------------------------
 ; Read/write
