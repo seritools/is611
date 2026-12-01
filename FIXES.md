@@ -18,6 +18,8 @@
 
 - **Slow drives come up.** The adapter waits up to 31 s for the drive at power-up. This fixes drives
   such as HGST HUS726060ALA640 6 TB, that never appeared, as the adapter was resetting too early.
+- **ATA pass-through without data no longer hangs the adapter.** For example, the SMART status query
+  Linux sends at plug-in left the drive inaccessible.
 
 ## Tools
 

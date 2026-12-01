@@ -1114,8 +1114,9 @@ L_F7DF:
         NOP
         RET
 
-; ATA PASS-THROUGH(12) without data on SATA: H2D FIS straight from the CDB
-sat12_nondata_sata:
+; ATA PASS-THROUGH(12/16) without data on SATA: H2D FIS straight from the
+; CDB. The ROM's own path sets up a zero-length DMA and hangs.
+sat_nondata_sata:
         ANL    dev_flags,#0DFh
         MOV    R0,#94h
         MOV    @R0,#01h
@@ -1131,29 +1132,36 @@ sat12_nondata_sata:
         MOV    A,#80h
         MOVX   @DPTR,A
         INC    DPTR
-        MOV    A,cdb9
+        MOV    R3,#0
+        MOV    A,cdb0
+        CJNE   A,#85h,L_FIS_12
+        MOV    R3,#FIS_SAT16 - FIS_SAT12
+L_FIS_12:
+        MOV    R2,#FIS_SAT16 - FIS_SAT12
+L_FIS_BYTE:
+        MOV    A,R3
+        ADD    A,#LOW (FIS_SAT12 - ($ + 3))
+        MOVC   A,@A+PC
+        JZ     L_FIS_NEXT
+        MOV    R0,A
+        MOV    A,@R0
         MOVX   @DPTR,A
+L_FIS_NEXT:
         INC    DPTR
-        MOV    A,cdb3
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOV    A,cdb5
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOV    A,cdb6
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOV    A,cdb7
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOV    A,cdb8
-        MOVX   @DPTR,A
-        MOV    DPTR,#9064h
-        MOV    A,cdb4
-        MOVX   @DPTR,A
-        MOV    DPTR,#9067h
-        MOV    A,cdb11
-        MOVX   @DPTR,A
+        INC    R3
+        DJNZ   R2,L_FIS_BYTE
+        SJMP   L_FIS_SEND
+
+; IRAM address of the CDB byte for H2D FIS bytes 2..15, 0 = leave 0:
+; command, features, LBA 0..2, device, LBA 3..5, features exp, count,
+; count exp, ICC, control
+FIS_SAT12:
+        DB     cdb9, cdb3, cdb5, cdb6, cdb7, cdb8, 0, 0, 0, 0, cdb4, 0, 0, cdb11
+FIS_SAT16:
+        DB     cdb14, cdb4, cdb8, cdb10, cdb12, cdb13, cdb7, cdb9, cdb11, cdb3
+        DB     cdb6, cdb5, 0, cdb15
+
+L_FIS_SEND:
         MOV    R7,#00h
         MOV    R6,#00h
         MOV    R5,#00h
@@ -1186,6 +1194,9 @@ cbw_prefilter:
 L_F871:
         MOV    DPTR,#X_CBW_CDB
         MOVX   A,@DPTR
+        CJNE   A,#85h,L_NOT_SAT16
+        SJMP   L_F883
+L_NOT_SAT16:
 IF RC16_4K
         ADD    A,#62h
         JNZ    L_F87C
@@ -1207,7 +1218,7 @@ L_F883:
         JNB    ACC.4,L_F899
         LJMP   rom_handle_cbw
 L_F899:
-        LJMP   sat12_nondata_sata
+        LJMP   sat_nondata_sata
 L_F89C:
         MOV    DPTR,#X_CBW_FLAGS
         MOVX   A,@DPTR
@@ -1809,7 +1820,7 @@ L_FEDA:
         CLR    A
         MOV    R7,A
 L_FEDC:
-        LCALL  sata_comreset            ; also sets up 604h/607h, needed for large transfers
+        LCALL  sata_comreset
         LCALL  sata_wait_signature
         INC    v57
         SJMP   L_FEA0
@@ -1979,6 +1990,9 @@ gpio_led_stub:
 
 $INCLUDE(chs.a51)
 
+        IF $ > 0FFF5h
+        DB      CODE_RUNS_INTO_FOOTER
+        ENDIF
         ORG     0FFF5h
         DB      20h,14h,12h,23h         ; build date 2014-12-23, BCD
         DB      VER_HI,VER_LO

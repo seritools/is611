@@ -97,6 +97,7 @@ cbw_len_b1               DATA 33h
 cbw_len_b0               DATA 34h
 cbw_flags                DATA 35h
 cur_dev                  DATA 36h
+cdb0                     DATA 38h
 cdb1                     DATA 39h
 cdb2                     DATA 3Ah
 cdb3                     DATA 3Bh
@@ -106,8 +107,12 @@ cdb6                     DATA 3Eh
 cdb7                     DATA 3Fh
 cdb8                     DATA 40h
 cdb9                     DATA 41h
+cdb10                    DATA 42h
 cdb11                    DATA 43h
+cdb12                    DATA 44h
+cdb13                    DATA 45h
 cdb14                    DATA 46h
+cdb15                    DATA 47h
 cbw_tag0                 DATA 48h
 cbw_tag1                 DATA 49h
 cbw_tag2                 DATA 4Ah

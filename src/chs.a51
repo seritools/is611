@@ -55,7 +55,7 @@ chs_bus_found:
         LCALL  rom_pata_set_xfer_mode
         MOV    chs_dev,#0
 chs_bus_each:
-        LCALL  chs_drive_setup
+        ACALL  chs_drive_setup
         INC    chs_dev
         MOV    A,chs_dev
         CJNE   A,#2,chs_bus_each
@@ -88,7 +88,7 @@ chs_ret:
 ; IDENTIFY drive chs_dev. Without LBA: INITIALIZE DEVICE PARAMETERS with its
 ; default geometry, keep that geometry, and switch the drive to CHS addressing.
 chs_drive_setup:
-        LCALL  chs_entry_ptrs
+        ACALL  chs_entry_ptrs
         DEC    R0
         MOV    @R0,#0
         DEC    DPL
@@ -104,7 +104,7 @@ chs_drive_setup:
         MOV    R7,A
         LCALL  rom_ide_select_device
         ; the ROM's IDENTIFY parser overwrites table +1..+4, keep the ones set at probe
-        LCALL  chs_entry_ptrs
+        ACALL  chs_entry_ptrs
 chs_drive_save:
         MOVX   A,@DPTR
         MOV    @R0,A
@@ -114,7 +114,7 @@ chs_drive_save:
         MOV    R7,chs_sel
         MOV    R5,#0ECh
         LCALL  rom_pata_identify_cmd
-        LCALL  chs_entry_ptrs
+        ACALL  chs_entry_ptrs
 chs_drive_restore:
         MOV    A,@R0
         MOVX   @DPTR,A
@@ -126,7 +126,7 @@ chs_drive_restore:
         MOV    DPTR,#X_BUF + 2 * 3      ; IDENTIFY word 3: heads
         MOVX   A,@DPTR
         JZ     chs_drive_ret
-        LCALL  chs_init_params
+        ACALL  chs_init_params
         MOV    DPTR,#X_BUF + 2 * 49 + 1 ; word 49 bit 9: LBA
         MOVX   A,@DPTR
         JB     ACC.1,chs_drive_ret
@@ -317,7 +317,7 @@ chs_cbw:
         JNB    ACC.6,chs_cbw_mode_done
         ANL    A,#0BFh
         MOVX   @DPTR,A
-        LCALL  chs_apply_request
+        ACALL  chs_apply_request
 chs_cbw_mode_done:
         MOV    DPTR,#DEV_TABLE
         MOVX   A,@DPTR
@@ -343,9 +343,9 @@ chs_cbw_ide:
         JNC    chs_cbw_done
         MOV    R6,A
         MOV    chs_dev,A
-        LCALL  chs_sat_filter
+        ACALL  chs_sat_filter
         MOV    R6,chs_dev
-        LCALL  chs_load_mailbox
+        ACALL  chs_load_mailbox
         MOV    A,R6
         SWAP   A
         ADD    A,#chs_geo0
@@ -393,11 +393,11 @@ chs_cbw_ide:
         MOVX   A,@DPTR
         MOV    R4,A
         MOV    R5,chs_spt
-        LCALL  chs_div24
+        ACALL  chs_div24
         INC    A
         MOV    R6,A                     ; sector
         MOV    R5,chs_heads
-        LCALL  chs_div24                ; A = head, R3:R4 = cylinder
+        ACALL  chs_div24                ; A = head, R3:R4 = cylinder
         MOV    DPTR,#X_CBW_CDB + 2
         MOVX   @DPTR,A
         INC    DPTR
@@ -441,36 +441,16 @@ chs_div24_next:
         DJNZ   R0,chs_div24_bit
         RET
 
-; ATA PASS-THROUGH to an IDE drive: 0937 handles SAT(12) itself, so SAT(16)
-; is converted to it. Only PIO data-in of one sector (IDENTIFY, SMART READ
-; DATA) goes through, anything else can hang the IDE bus and is rejected.
+; IDE drive: only ATA PASS-THROUGH(12) with PIO data-in of one sector
+; (IDENTIFY, SMART READ DATA) goes through, anything else can hang the IDE
+; bus and is rejected. 0937's IDE path only knows the SAT(12) layout.
 chs_sat_filter:
         MOV    DPTR,#X_CBW_CDB
         MOVX   A,@DPTR
         CJNE   A,#85h,chs_sat_12
-        MOV    A,#0A1h
-        MOVX   @DPTR,A
-        MOV    R3,#0
-chs_sat_move:
-        MOV    A,R3
-        MOV    DPTR,#chs_sat16_map
-        MOVC   A,@A+DPTR
-        JZ     chs_sat_check
-        MOV    R1,A                     ; from
-        INC    R3
-        MOV    A,R3
-        MOVC   A,@A+DPTR
-        INC    R3
-        MOV    DPH,#HIGH X_BUF
-        MOV    DPL,R1
-        MOV    R1,A                     ; to
-        MOVX   A,@DPTR
-        MOV    DPL,R1
-        MOVX   @DPTR,A
-        SJMP   chs_sat_move
+        SJMP   chs_sat_reject
 chs_sat_12:
         CJNE   A,#0A1h,chs_sat_ret
-chs_sat_check:
         MOV    DPTR,#X_CBW_CDB + 1
         MOVX   A,@DPTR
         CJNE   A,#4 SHL 1,chs_sat_reject ; protocol 4: PIO data-in
@@ -492,17 +472,6 @@ chs_sat_reject:
         MOVX   @DPTR,A
 chs_sat_ret:
         RET
-
-; SAT(16) -> SAT(12): pairs of buffer offsets (from, to), 0 ends
-chs_sat16_map:
-        DB     0Fh + 4,  0Fh + 3        ; features
-        DB     0Fh + 6,  0Fh + 4        ; count
-        DB     0Fh + 8,  0Fh + 5        ; LBA low
-        DB     0Fh + 10, 0Fh + 6        ; LBA mid
-        DB     0Fh + 12, 0Fh + 7        ; LBA high
-        DB     0Fh + 13, 0Fh + 8        ; device
-        DB     0Fh + 14, 0Fh + 9        ; command
-        DB     0
 
 ;------------------------------------------------------------------------------
 ; Read/write
@@ -605,7 +574,7 @@ chs_rw_first:
         RRC    A
         MOV    R7,A                     ; sectors left
 chs_rw_sectors:
-        LCALL  chs_entry_ptrs
+        ACALL  chs_entry_ptrs
         MOVX   A,@DPTR
         JNB    ACC.7,chs_rw_rom         ; block mode off
         INC    DPTR
@@ -627,7 +596,7 @@ chs_rw_sectors:
         MOVX   @DPTR,A
         LCALL  rom_pata_rw_lba28
         LCALL  rom_pata_dma_off
-        LCALL  chs_entry_ptrs
+        ACALL  chs_entry_ptrs
         INC    DPTR
         INC    DPTR
         MOV    A,chs_block
