@@ -16,7 +16,6 @@ rom_sata_link_reinit     CODE 504Ch
 rom_ide_wait_not_busy    CODE 512Fh
 rom_pata_dev_flags_update_a CODE 545Bh
 rom_power_mode_set       CODE 5574h
-rom_flash_read_byte      CODE 5627h
 rom_advance_lba          CODE 5888h
 rom_pata_bus_init        CODE 5986h
 rom_pata_dev_flags_update_b CODE 59DAh

@@ -40,34 +40,6 @@ main_loop:
         MOVX   A,@DPTR
         ORL    A,#80h
         MOVX   @DPTR,A
-        CLR    A
-        MOV    v53,A
-L_F03B:
-        MOV    R7,v53
-        MOV    A,R7
-        ADD    A,#25h
-        MOV    R7,A
-        CLR    A
-        RLC    A
-        MOV    R6,A
-        CLR    A
-        MOV    R4,A
-        MOV    R5,A
-        LCALL  rom_flash_read_byte
-        MOV    R6,v53
-        MOV    A,#0A5h
-        ADD    A,R6
-        MOV    DPL,A
-        CLR    A
-        ADDC   A,#01h
-        MOV    DPH,A
-        MOV    A,R7
-        MOVX   @DPTR,A
-        INC    v53
-        MOV    A,v53
-        CLR    C
-        SUBB   A,#08h
-        JC     L_F03B
         LCALL  drive_init
         MOV    A,dev_flags
         JNB    ACC.0,L_F080

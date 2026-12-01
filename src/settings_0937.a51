@@ -59,7 +59,7 @@ OPT_B1_BIT7     EQU 80h                 ; ROM: opt_flags.3, used with the bit ab
 OPTIONS_B1      EQU 0
 
 PATA_PARAMETER  EQU 10                  ; ROM: high nibble of 17BEh, PATA timing options
-DRIVER_POWER    EQU 0                   ; 0-3, patch copies it to 1A5h-1ACh (pad drive?)
+DRIVER_POWER    EQU 0                   ; 0-3, unused: only the stock patches copied it to 1A5h-1ACh
 WRITE_PROTECT   EQU 0                   ; bit 0. Only the 090E patch uses it, 0937 ignores it
 SATA_AFTER_MS   EQU 40h                 ; ROM: wait after SATA PHY start (min 2)
 SATA_BEFORE_10MS EQU 40h                ; ROM: wait before SATA PHY start, x10 ms
