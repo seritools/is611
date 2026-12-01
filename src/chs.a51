@@ -511,7 +511,7 @@ chs_sat_regs:
 ; Linux libata builds it. RECOVERED ERROR, 00/1D: ATA information available.
 ata_request_sense:
         MOV    ata_ret,#0
-        ACALL  parse_cbw
+        LCALL  parse_cbw
         MOV    DPTR,#X_BUF
         MOV    A,#0F0h                  ; current, fixed format, INFORMATION valid
         MOVX   @DPTR,A

@@ -251,10 +251,8 @@ L_F212:
         JZ     L_F21D
         AJMP   L_F3E7
 L_F21D:
-        LCALL  ld32b_residue
-        SETB   C
-        LCALL  rom_c_ulcmp
-        JNC    L_F229
+        ACALL  ld32_residue
+        JNZ    L_F229
         AJMP   L_F3E7
 L_F229:
         MOV    A,cbw_flags
@@ -312,11 +310,7 @@ L_F289:
 L_F293:
         MOV    A,DMA_CH
         JZ     L_F2C9
-        LCALL  ld32_residue
-        MOV    A,R4
-        ORL    A,R5
-        ORL    A,R6
-        ORL    A,R7
+        ACALL  ld32_residue
         JNZ    L_F2A3
         AJMP   L_F3E7
 L_F2A3:
@@ -330,16 +324,7 @@ L_F2A3:
 L_F2B1:
         LCALL  chs_rw_dma
 L_F2B4:
-        LCALL  residue_sub_xfer
-        MOV    A,R4
-        ORL    A,R5
-        ORL    A,R6
-        ORL    A,R7
-        JNZ    L_F2C0
-        AJMP   L_F3E7
-L_F2C0:
-        LCALL  rom_ld32_xferlen
-        LCALL  rom_advance_lba
+        ACALL  xfer_next
         AJMP   L_F3E7
 L_F2C9:
         LCALL  rom_ide_wait_args
@@ -347,7 +332,7 @@ L_F2C9:
         MOV    v53,R7
         MOV    A,v53
         JNB    ACC.0,L_F2E1
-        LCALL  pata_dma_abort_all
+        ACALL  pata_dma_abort_all
         LCALL  rom_sense_9
         SJMP   L_F2FC
 L_F2E1:
@@ -367,7 +352,7 @@ L_F2F7:
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
         JNB    ACC.7,L_PT_RESIDUE_OK    ; ROM: set for ATA pass-through
-        LCALL  residue_sub_xfer
+        ACALL  residue_sub_xfer
 L_PT_RESIDUE_OK:
         LCALL  rom_sense_clear
 L_F2FC:
@@ -555,9 +540,9 @@ L_F440:
         MOVX   @DPTR,A                  ; 32-bit zero, A = 0
 L_F44A:
         JNB    dev_flags.0,L_F469
-        LCALL  det_state_xor5
+        ACALL  det_state_xor5
         JZ     L_F469
-        LCALL  sata_det
+        ACALL  sata_det
         JZ     L_F45C
         AJMP   L_F0A9
 L_F45C:
@@ -567,7 +552,7 @@ L_F463:
         ACALL  drive_init
         AJMP   L_F0A9
 L_F469:
-        LCALL  sata_det
+        ACALL  sata_det
         JNZ    L_F471
         AJMP   L_F0A9
 L_F471:
@@ -579,245 +564,156 @@ L_F47C:
         ACALL  drive_init
         AJMP   L_F0A9
 
-; Replaces ROM pata_pio_data_phase (hook 12 default); R7=1 when done
+; Replaces ROM pata_pio_data_phase (hook 12 default): the IDE PIO data phase
+; stopped (8000h.7). Settle the residue, then start the next block or finish.
+; R7 = 1: next block started, 0: done, sense code set
 pata_pio_data_phase:
-        CLR    A
-        MOV    v56,A
-        MOV    DPTR,#8037h
-        MOVX   A,@DPTR
-        MOV    v57,A
-        MOV    DPTR,#8036h
-        MOVX   A,@DPTR
-        MOV    v58,A
-        MOV    DPTR,#8035h
-        MOVX   A,@DPTR
-        MOV    v59,A
-        CLR    A
-        MOV    v2D,A
-        MOV    DPTR,#8025h
-        MOVX   A,@DPTR
-        MOV    v2E,A
-        MOV    DPTR,#8024h
-        MOVX   A,@DPTR
-        MOV    v2F,A
-        MOV    DPTR,#8023h
-        MOVX   A,@DPTR
-        MOV    v30,A
+        ACALL  pio_counts
         CLR    A
         MOV    R7,A
         MOV    R6,A
         LCALL  rom_pata_dma_mode
-        MOV    R3,#00h
-        MOV    R2,#00h
-        MOV    R1,#55h
-        MOV    R7,cur_dev
-        LCALL  rom_pata_dev_kind
-        MOV    R7,v55
-        LCALL  rom_dev_entry_r7
-        MOV    v5A,#01h
-        MOV    v5B,A
-        MOV    v5C,R1
         MOV    A,cbw_flags
-        JB     ACC.7,L_F4DA
-        AJMP   L_F5BD
-L_F4DA:
-        LCALL  rom_ide_wait
-        MOV    v54,R7
-        MOV    A,v54
-        JNB    ACC.0,L_F4F4
-        LCALL  rom_ide_read_error
-        CJNE   A,#84h,L_F4F4
-        MOV    R5,#01h
-        MOV    R7,cur_dev
-        LCALL  rom_pata_dev_flags_update_a
-L_F4F4:
-        MOV    A,v54
-        JNB    ACC.0,L_F4FC
-        AJMP   L_F5A6
-L_F4FC:
-        LCALL  cmp32_pio
-        JNZ    L_F535
-        LCALL  ld32b_residue
-        CLR    C
-        LCALL  rom_c_ulcmp
-        JNZ    L_F520
-L_F50A:
-        JB     usb_evt.1,L_F513
+        JNB    ACC.7,pio_out
+        ACALL  pio_status
+        JC     pio_in_err
+        ACALL  cmp32_pio
+        JNZ    pio_in_short
+        ACALL  ld32_residue
+        JNZ    pio_next
+pio_in_wait:
+        JB     usb_evt.1,pio_in_end
         MOV    A,DMA_CH
-        JNZ    L_F50A
-L_F513:
-        LCALL  clr_pio_err
-        LCALL  rom_zero3
-        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
-        AJMP   L_F650
-L_F520:
-        LCALL  chs_rw_pio
-        LCALL  residue_sub_xfer
-        MOV    A,R4
-        ORL    A,R5
-        ORL    A,R6
-        ORL    A,R7
-        JZ     L_F532
-        LCALL  rom_ld32_xferlen
-        LCALL  rom_advance_lba
-L_F532:
-        MOV    R7,#01h
-        RET
-L_F535:
-        CLR    A
-        MOV    R7,A
-        MOV    R6,A
-        MOV    R5,A
-        MOV    R4,A
-        LCALL  cmp32_pio_r4r7
-        JNZ    L_F564
-        LCALL  pata_dma_abort_all
-        LCALL  rom_h_6B27
-        MOV    DPTR,#X_RESIDUE
-        MOVX   A,@DPTR
-        MOV    R4,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R5,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R6,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        ADD    A,v30
-        MOV    R7,A
-        MOV    A,R6
-        ADDC   A,v2F
-        MOV    R6,A
-        MOV    A,R5
-        ADDC   A,v2E
-        MOV    R5,A
-        MOV    A,R4
-        ADDC   A,v2D
-        MOV    R4,A
-        SJMP   L_F5B7
-L_F564:
-        LCALL  cmp32_pio
-        JNC    L_F590
-        LCALL  short_delay
+        JNZ    pio_in_wait
+pio_in_end:
+        ACALL  clr_pio_err
+        AJMP   pio_ok
+pio_in_short:
+        MOV    A,v57
+        ORL    A,v58
+        ORL    A,v59
+        JZ     pio_in_none
+        ACALL  cmp32_pio
+        JNC    pio_in_over
+        ACALL  short_delay
         LCALL  rom_wait_dma_done
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
-        JNB    ACC.7,L_F57B
-        MOV    DPTR,#05A0h
-        SJMP   L_F57E
-L_F57B:
         MOV    DPTR,#04A0h
-L_F57E:
+        JNB    ACC.7,pio_in_ep
+        MOV    DPH,#05h
+pio_in_ep:
         MOVX   A,@DPTR
         ORL    A,#08h
         MOVX   @DPTR,A
         LCALL  rom_usb_wait_ep_ready
         LCALL  rom_h_6B4B_x8028
-        LCALL  residue_to_r0r3_sub
-        LCALL  add32
-        SJMP   L_F5B7
-L_F590:
+        SJMP   pio_rest
+pio_in_over:
         LCALL  rom_h_6B4B_x8028
-        LCALL  short_delay
+        ACALL  short_delay
         LCALL  rom_wait_dma_done
         MOV    DPTR,#X_RESIDUE
         LCALL  rom_zero3
         MOVX   @DPTR,A                  ; 32-bit zero, A = 0
-        AJMP   L_F649
-L_F5A6:
+        SJMP   pio_fail
+pio_in_err:
         MOV    R7,#02h
         LCALL  rom_ide_read_regs
-        LCALL  pata_dma_abort_all
+pio_in_none:
+        ACALL  pata_dma_abort_all
         LCALL  rom_h_6B27
-        LCALL  residue_to_r0r3_sub
-        LCALL  add32
-L_F5B7:
-        LCALL  rom_st32_residue
-        AJMP   L_F649
-L_F5BD:
-        LCALL  cmp32_pio
-        JZ     L_F602
-        LCALL  pata_dma_abort_all
-        LCALL  residue_to_r0r3_sub
-        LCALL  add32
-        LCALL  rom_st32_residue
-        LCALL  sub32_pio
-        CLR    A
-        MOV    R3,A
-        MOV    R2,#10h
-        MOV    R1,A
-        MOV    R0,A
-        CLR    C
-        LCALL  rom_c_ulcmp
-        JNC    L_F5DF
-        SJMP   L_F5F5
-L_F5DF:
-        LCALL  sub32_pio
-        CLR    A
-        MOV    R3,A
-        MOV    R2,#04h
-        MOV    R1,A
-        MOV    R0,A
-        CLR    C
-        LCALL  rom_c_ulcmp
-        JNC    L_F5F8
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
-        JB     ACC.7,L_F5F8
-L_F5F5:
-        LCALL  rom_h_6A81
-L_F5F8:
-        LCALL  rom_set_1706_bit5
-        SJMP   L_F62A
-L_F602:
-        LCALL  ld32_residue
-        MOV    A,R4
-        ORL    A,R5
-        ORL    A,R6
-        ORL    A,R7
-        JZ     L_F620
+pio_rest:
+        ACALL  residue_add_rest
+        SJMP   pio_fail
+
+; More data to move: next PIO block. R7 = 1
+pio_next:
         LCALL  chs_rw_pio
-        LCALL  residue_sub_xfer
-        MOV    A,R4
-        ORL    A,R5
-        ORL    A,R6
-        ORL    A,R7
-        JZ     L_F61D
+; residue -= transferred; if anything is left, step the LBA on. R7 = 1
+xfer_next:
+        ACALL  residue_sub_xfer
+        JZ     xfer_next_done
         LCALL  rom_ld32_xferlen
         LCALL  rom_advance_lba
-L_F61D:
+xfer_next_done:
         MOV    R7,#01h
         RET
-L_F620:
-        LCALL  clr_pio_err
-        LCALL  rom_zero3
-        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
-L_F62A:
+
+pio_out:
+        ACALL  cmp32_pio
+        JZ     pio_out_all
+        ACALL  pata_dma_abort_all
+        ACALL  residue_add_rest
+        MOV    R2,#10h
+        ACALL  rest_above
+        JC     pio_out_halt
+        MOV    R2,#04h
+        ACALL  rest_above
+        JNC    pio_out_err
+        MOV    DPTR,#X_SYSCTL
+        MOVX   A,@DPTR
+        JB     ACC.7,pio_out_err
+pio_out_halt:
+        LCALL  rom_h_6A81
+pio_out_err:
+        LCALL  rom_set_1706_bit5
+        SJMP   pio_out_status
+pio_out_all:
+        ACALL  ld32_residue
+        JNZ    pio_next
+        ACALL  clr_pio_err
+pio_out_status:
+        ACALL  pio_status
+        JNC    pio_finish
+pio_fail:
+        LCALL  rom_set_1706_bit5
+pio_finish:
+        MOV    DPTR,#1706h
+        MOVX   A,@DPTR
+        JNB    ACC.5,pio_ok
+        LCALL  rom_clr_bit5_sense_9
+        SJMP   pio_done
+pio_ok:
+        LCALL  rom_sense_clear
+pio_done:
+        MOV    R7,#00h
+        RET
+
+; Wait for the drive, C = ERR. On an interface CRC error (84h) the ROM
+; updates the drive's transfer flags.
+pio_status:
         LCALL  rom_ide_wait
-        MOV    v54,R7
-        MOV    A,v54
-        JNB    ACC.0,L_F644
+        MOV    A,R7
+        RRC    A
+        JNC    pio_status_ret
         LCALL  rom_ide_read_error
-        CJNE   A,#84h,L_F644
+        CJNE   A,#84h,pio_status_err
         MOV    R5,#01h
         MOV    R7,cur_dev
         LCALL  rom_pata_dev_flags_update_a
-L_F644:
-        MOV    A,v54
-        JNB    ACC.0,L_F650
-L_F649:
-        LCALL  rom_set_1706_bit5
-L_F650:
-        MOV    DPTR,#1706h
+pio_status_err:
+        SETB   C
+pio_status_ret:
+        RET
+
+; v56..v59 = bytes done (8035h..8037h), v2D..v30 = block length
+; (8023h..8025h), big endian. Read high byte first like the Keil code did.
+pio_counts:
+        MOV    DPTR,#8037h
+        MOV    R0,#v56
+        ACALL  ld24_be
+        MOV    DPL,#25h
+        MOV    R0,#v2D
+ld24_be:
+        MOV    @R0,#0
+        MOV    R2,#3
+ld24_be_byte:
+        INC    R0
         MOVX   A,@DPTR
-        JNB    ACC.5,L_F663
-        LCALL  rom_clr_bit5_sense_9
-        SJMP   L_F668
-L_F663:
-        LCALL  rom_sense_clear
-L_F668:
-        MOV    R7,#00h
+        MOV    @R0,A
+        DEC    DPL
+        DJNZ   R2,ld24_be_byte
         RET
 
 ; COMRESET; R7!=0 (or 1737h.0 already set) forces SATA Gen1 until power off
@@ -863,8 +759,8 @@ L_F6B0:
 drive_init:
         CLR    A
         MOV    num_devices,A
-        LCALL  storage_init
-        LCALL  ide_nien_clear
+        ACALL  storage_init
+        ACALL  ide_nien_clear
         LJMP   chs_bus_init
 
 ; IDENTIFY (R7=ECh) / IDENTIFY PACKET (A1h), 31 s timeout; R7=AAh ok, 55h timeout
@@ -927,12 +823,12 @@ usb_bus_reset:
         MOV    R7,A
         ACALL  sata_comreset
 L_F743:
-        LCALL  pata_dma_abort_all
+        ACALL  pata_dma_abort_all
         MOV    A,DMA_CH
         JZ     L_F759
         LCALL  rom_pata_any_drive
         JZ     L_F759
-        LCALL  ide_nien_clear
+        ACALL  ide_nien_clear
         LCALL  rom_pata_soft_reset
         LCALL  chs_set_xfer_modes
 L_F759:
@@ -1102,7 +998,7 @@ ENDIF
         JZ     L_F883
         LJMP   rom_handle_cbw
 L_F883:
-        LCALL  parse_cbw
+        ACALL  parse_cbw
         LCALL  rom_cmp_cbwlen_zero
         JNZ    to_handle_cbw            ; with data: the ROM's pass-through
         LCALL  rom_cur_dev_type
@@ -1146,7 +1042,7 @@ flush_all_drives:
         CLR    A
         MOV    v56,A
         JNB    dev_flags.0,L_F96D
-        LCALL  det_state_xor5
+        ACALL  det_state_xor5
         JZ     L_F96D
         MOV    v56,#01h
         MOV    R7,#01h
@@ -1323,41 +1219,17 @@ L_FAAE:
         RET
 ENDIF
 
+; At least 250 cycles
 short_delay:
-        CLR    A
-        MOV    v5D,A
-L_FAB4:
-        INC    v5D
-        MOV    A,v5D
-        CJNE   A,#40h,L_FAB4
+        MOV    R7,#0
+        DJNZ   R7,$
         RET
 
-; residue -= transferred, R4..R7 = new residue
+; residue -= bytes transferred (172Eh). R4..R7 = residue, A = 0 if none left
 residue_sub_xfer:
-        MOV    DPTR,#X_RESIDUE
-        MOVX   A,@DPTR
-        MOV    R4,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R5,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R6,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R7,A
         MOV    DPTR,#X_XFER_DONE
-        MOVX   A,@DPTR
-        MOV    R0,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R1,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R2,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R3,A
+        LCALL  rom_ld32b_dptr
+        ACALL  ld32_residue
         CLR    C
         MOV    A,R7
         SUBB   A,R3
@@ -1371,16 +1243,49 @@ residue_sub_xfer:
         MOV    A,R4
         SUBB   A,R0
         MOV    R4,A
-        MOV    DPTR,#X_RESIDUE
-        LCALL  rom_c_lstxdata
+        LCALL  rom_st32_residue
+        SJMP   or32
 
+; R4..R7 = residue, A = 0 if it is 0
 ld32_residue:
         MOV    DPTR,#X_RESIDUE
-        LJMP   rom_ld32_dptr
+        LCALL  rom_ld32_dptr
+or32:
+        MOV    A,R4
+        ORL    A,R5
+        ORL    A,R6
+        ORL    A,R7
+        RET
 
-residue_to_r0r3_sub:
+; residue += length - done
+residue_add_rest:
         LCALL  rom_ld32b_residue
+        ACALL  sub32_pio
+        MOV    A,R3
+        ADD    A,R7
+        MOV    R7,A
+        MOV    A,R2
+        ADDC   A,R6
+        MOV    R6,A
+        MOV    A,R1
+        ADDC   A,R5
+        MOV    R5,A
+        MOV    A,R0
+        ADDC   A,R4
+        MOV    R4,A
+        LJMP   rom_st32_residue
 
+; C = length - done > R2 * 100h
+rest_above:
+        ACALL  sub32_pio
+        CLR    A
+        MOV    R3,A
+        MOV    R1,A
+        MOV    R0,A
+        CLR    C
+        LJMP   rom_c_ulcmp
+
+; R4..R7 = length - done
 sub32_pio:
         CLR    C
         MOV    A,v30
@@ -1397,43 +1302,18 @@ sub32_pio:
         MOV    R4,A
         RET
 
+; A = 0 if length = done, C = done < length
 cmp32_pio:
         MOV    R7,v30
         MOV    R6,v2F
         MOV    R5,v2E
         MOV    R4,v2D
-
-cmp32_pio_r4r7:
         MOV    R3,v59
         MOV    R2,v58
         MOV    R1,v57
         MOV    R0,v56
         CLR    C
         LJMP   rom_c_ulcmp
-
-ld32b_residue:
-        MOV    R7,A
-        MOV    R6,A
-        MOV    R5,A
-        MOV    R4,A
-        MOV    DPTR,#X_RESIDUE
-        LJMP   rom_ld32b_dptr
-
-; R4..R7 += R0..R3
-add32:
-        MOV    A,R3
-        ADD    A,R7
-        MOV    R7,A
-        MOV    A,R2
-        ADDC   A,R6
-        MOV    R6,A
-        MOV    A,R1
-        ADDC   A,R5
-        MOV    R5,A
-        MOV    A,R0
-        ADDC   A,R4
-        MOV    R4,A
-        RET
 
 ; A = SStatus DET (0 = no device)
 sata_det:
@@ -1447,7 +1327,6 @@ clr_pio_err:
         MOVX   A,@DPTR
         ANL    A,#0DFh
         MOVX   @DPTR,A
-        MOV    DPTR,#X_RESIDUE
         RET
 
 ; A = 0 if DET_STATE is 5 (no drive)
@@ -1483,11 +1362,11 @@ parse_cbw_copy:
 ; Hook 2: SATA detection, signature wait, IDENTIFY
 storage_init:
         JNB    dev_flags.0,L_FE21
-        AJMP   L_FF8F
+        LJMP   L_FF8F
 L_FE21:
         ACALL  det_state_xor5
         JNZ    L_FE29
-        AJMP   L_FF8F
+        LJMP   L_FF8F
 L_FE29:
         MOV    DPTR,#X_DET_STATE
         MOVX   A,@DPTR
@@ -1504,13 +1383,13 @@ L_FE36:
         JZ     L_FE97
         ADD    A,#02h
         JZ     L_FE47
-        AJMP   L_FF8F
+        LJMP   L_FF8F
 L_FE47:
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
         JNB    ACC.1,L_FE5C
 L_FE4E:
-        ACALL  sata_det
+        LCALL  sata_det
         JZ     L_FE4E
 L_FE53:
         MOV    DPTR,#X_SATA_SIG
@@ -1523,7 +1402,7 @@ L_FE5C:
 L_FE5F:
         MOV    A,v57
         JZ     L_FE73
-        ACALL  sata_det
+        LCALL  sata_det
         JNZ    L_FE73
         DEC    v57
         LCALL  rom_delay_1ms

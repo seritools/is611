@@ -27,7 +27,6 @@ rom_device_type_match    CODE 5DBDh
 rom_ide_read_regs        CODE 5E03h
 rom_ide_write_regs       CODE 5E47h
 rom_sata_set_xfer_len    CODE 5ECEh
-rom_pata_dev_kind        CODE 5FCBh
 rom_flush_cache          CODE 6007h
 rom_sata_start_cmd       CODE 6196h
 rom_usb_wait_ep_ready    CODE 62FEh
@@ -101,7 +100,6 @@ rom_set_732_bit0         CODE 28CBh     ; [732h] |= 1
 rom_clr_v62_v66          CODE 2808h     ; A = 0, v62..v66 = 0
 rom_dev_flags_r7         CODE 3B8Dh     ; A = [1707h + 15 * R7] (R7 <= 1)
 rom_dev_select_r7        CODE 3BD5h     ; A = [1725h + R7]
-rom_dev_entry_r7         CODE 3B7Eh     ; R1:A = 1707h + 15 * R7
 rom_ld32b_residue        CODE 3B1Ch     ; R0..R3 = [17A1h], big endian
 rom_sysctl_set5          CODE 5C9Ah     ; [100h] |= 20h
 rom_h2d_fis_header       CODE 3D69h     ; [9058h] = 27h, [9059h] = 80h, DPTR = 9059h
