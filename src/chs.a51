@@ -35,8 +35,7 @@ chs_bus_init:
         LCALL  rom_pata_any_drive
         MOV    A,R7
         JNZ    chs_bus_found
-        MOV    A,dev_flags
-        JB     ACC.0,chs_bus_found      ; a SATA drive is there, don't wait for IDE
+        JB     dev_flags.0,chs_bus_found      ; a SATA drive is there, don't wait for IDE
         MOV    chs_retry,#60
 chs_bus_wait:
         MOV    R7,#0A0h
@@ -334,7 +333,7 @@ chs_cbw_mode_done:
         MOVX   A,@DPTR
         ORL    A,R7
         JNB    ACC.7,chs_cbw_nodrive
-        ANL    opt_flags,#7Fh
+        CLR    opt_flags.7
 chs_cbw_nodrive:
         MOV    chs_spt,#0
         MOV    DPTR,#X_CBW_LUN
@@ -548,9 +547,9 @@ ata_sense_store:
         MOV    A,R7
         MOV    DPTR,#X_CMD_STATE
         JZ     ata_sense_done
-        AJMP   L_F941
+        LJMP   L_F941
 ata_sense_done:
-        AJMP   L_F945
+        LJMP   L_F945
 
 ; Sense bytes 1..17: constants, or 9030h + n for the D2H FIS registers
 ata_sense_map:
