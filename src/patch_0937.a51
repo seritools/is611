@@ -1,5 +1,7 @@
 ; Innostor IS611 firmware overlay 09.37 (611ExFW_09_37.BIN), rebuilt as source.
-; Assembles byte-identical to the official image.
+; Same code as the official image, minus dead code. Helpers that also exist
+; byte-identical in the mask ROM (Keil runtime and small accessors) are
+; called there instead (rom_* in is611.inc).
 ;
 ; The mask ROM calls slot n through the big-endian vector at F000h+2n when
 ; bit n of the hook mask (settings AEh:AFh, copied from the footer) is set.
@@ -73,11 +75,11 @@ L_F03B:
         MOV    A,R7
         JNZ    L_F080
         MOV    DPTR,#X_IDLE_LIMIT
-        LCALL  ld32_dptr
+        LCALL  rom_ld32_dptr
         MOV    R0,#01h
-        LCALL  c_lshl
+        LCALL  rom_c_lshl
         MOV    DPTR,#X_IDLE_LIMIT
-        LCALL  c_lstxdata
+        LCALL  rom_c_lstxdata
 L_F080:
         MOV    R7,#08h
         LCALL  power_mode_set
@@ -238,12 +240,12 @@ L_F198:
         ORL    sys_flags,#08h
         ORL    hw_flags,#20h
         ORL    SFR_F1,#01h
-        LCALL  csw_ptr
+        LCALL  rom_csw_ptr
         MOV    A,#08h
         MOVX   @DPTR,A
         MOV    A,#12h
         ADD    A,R7
-        LCALL  dptr_r6_a
+        LCALL  rom_dptr_r6_a
         MOVX   A,@DPTR
         ANL    A,#0FEh
         MOVX   @DPTR,A
@@ -265,14 +267,14 @@ L_F1D6:
         ANL    opt_flags,#0EFh
         LJMP   L_F3E7
 L_F1DC:
-        LCALL  csw_ptr
+        LCALL  rom_csw_ptr
         MOVX   A,@DPTR
         JNB    ACC.3,L_F1E6
         LJMP   L_F3E7
 L_F1E6:
         MOV    A,#63h
         ADD    A,R7
-        LCALL  dptr_r6_a
+        LCALL  rom_dptr_r6_a
         MOVX   A,@DPTR
         JNB    ACC.3,L_F1F3
         LJMP   L_F3E7
@@ -303,7 +305,7 @@ L_F212:
 L_F21D:
         LCALL  ld32b_residue
         SETB   C
-        LCALL  c_ulcmp
+        LCALL  rom_c_ulcmp
         JNC    L_F229
         LJMP   L_F3E7
 L_F229:
@@ -337,7 +339,7 @@ L_F255:
         SJMP   L_F273
 L_F264:
         MOV    DPTR,#X_RESIDUE
-        LCALL  c_lstkxdata
+        LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
         CLR    A
         MOV    DPTR,#X_SENSE_CODE
@@ -387,11 +389,11 @@ L_F2B4:
         JNZ    L_F2C0
         LJMP   L_F3E7
 L_F2C0:
-        LCALL  ld32_xferlen
+        LCALL  rom_ld32_xferlen
         LCALL  rom_advance_lba
         LJMP   L_F3E7
 L_F2C9:
-        LCALL  ide_wait_args
+        LCALL  rom_ide_wait_args
         LCALL  rom_ide_wait_not_busy
         MOV    v53,R7
         MOV    A,v53
@@ -455,7 +457,7 @@ L_F335:
         LJMP   L_F3E7
 L_F33B:
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  c_lstkxdata
+        LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
         LJMP   L_F3E7
 L_F348:
@@ -555,7 +557,7 @@ L_F3D0:
         INC    R0
         MOV    A,@R0
         ADD    A,#12h
-        LCALL  dptr_r6_a
+        LCALL  rom_dptr_r6_a
 L_F3E3:
         MOVX   A,@DPTR
         ANL    A,#0FEh
@@ -577,11 +579,11 @@ L_F3FA:
         MOVX   @DPTR,A
 L_F401:
         MOV    DPTR,#X_IDLE_LIMIT
-        LCALL  ld32_dptr
+        LCALL  rom_ld32_dptr
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  ld32b_dptr
+        LCALL  rom_ld32b_dptr
         CLR    C
-        LCALL  c_ulcmp
+        LCALL  rom_c_ulcmp
         JC     L_F44A
         MOV    A,dev_flags
         JB     ACC.6,L_F44A
@@ -602,14 +604,14 @@ L_F42C:
         INC    R0
         MOV    A,@R0
         ADD    A,#12h
-        LCALL  dptr_r6_a
+        LCALL  rom_dptr_r6_a
         MOVX   A,@DPTR
         ANL    A,#0FEh
         MOVX   @DPTR,A
         SJMP   L_F44A
 L_F440:
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  c_lstkxdata
+        LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
 L_F44A:
         MOV    A,dev_flags
@@ -688,12 +690,12 @@ pata_pio_data_phase:
         JB     ACC.7,L_F4DA
         LJMP   L_F5BD
 L_F4DA:
-        LCALL  ide_wait_args
+        LCALL  rom_ide_wait_args
         LCALL  rom_ide_wait_not_busy
         MOV    v54,R7
         MOV    A,v54
         JNB    ACC.0,L_F4F4
-        LCALL  ide_read_error
+        LCALL  rom_ide_read_error
         CJNE   A,#84h,L_F4F4
         MOV    R5,#01h
         MOV    R7,cur_dev
@@ -707,7 +709,7 @@ L_F4FC:
         JNZ    L_F535
         LCALL  ld32b_residue
         CLR    C
-        LCALL  c_ulcmp
+        LCALL  rom_c_ulcmp
         JNZ    L_F520
 L_F50A:
         MOV    A,usb_evt
@@ -716,7 +718,7 @@ L_F50A:
         JNZ    L_F50A
 L_F513:
         LCALL  clr_pio_err
-        LCALL  c_lstkxdata
+        LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
         LJMP   L_F650
 L_F520:
@@ -727,7 +729,7 @@ L_F520:
         ORL    A,R6
         ORL    A,R7
         JZ     L_F532
-        LCALL  ld32_xferlen
+        LCALL  rom_ld32_xferlen
         LCALL  rom_advance_lba
 L_F532:
         MOV    R7,#01h
@@ -791,7 +793,7 @@ L_F590:
         LCALL  short_delay
         LCALL  rom_wait_dma_done
         MOV    DPTR,#X_RESIDUE
-        LCALL  c_lstkxdata
+        LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
         LJMP   L_F649
 L_F5A6:
@@ -802,7 +804,7 @@ L_F5A6:
         LCALL  residue_to_r0r3_sub
         LCALL  add32
 L_F5B7:
-        LCALL  st32_residue
+        LCALL  rom_st32_residue
         LJMP   L_F649
 L_F5BD:
         LCALL  cmp32_pio
@@ -810,7 +812,7 @@ L_F5BD:
         LCALL  pata_dma_abort_all
         LCALL  residue_to_r0r3_sub
         LCALL  add32
-        LCALL  st32_residue
+        LCALL  rom_st32_residue
         LCALL  sub32_pio
         CLR    A
         MOV    R3,A
@@ -818,7 +820,7 @@ L_F5BD:
         MOV    R1,A
         MOV    R0,A
         CLR    C
-        LCALL  c_ulcmp
+        LCALL  rom_c_ulcmp
         JNC    L_F5DF
         SJMP   L_F5F5
 L_F5DF:
@@ -829,7 +831,7 @@ L_F5DF:
         MOV    R1,A
         MOV    R0,A
         CLR    C
-        LCALL  c_ulcmp
+        LCALL  rom_c_ulcmp
         JNC    L_F5F8
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
@@ -856,22 +858,22 @@ L_F602:
         ORL    A,R6
         ORL    A,R7
         JZ     L_F61D
-        LCALL  ld32_xferlen
+        LCALL  rom_ld32_xferlen
         LCALL  rom_advance_lba
 L_F61D:
         MOV    R7,#01h
         RET
 L_F620:
         LCALL  clr_pio_err
-        LCALL  c_lstkxdata
+        LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
 L_F62A:
-        LCALL  ide_wait_args
+        LCALL  rom_ide_wait_args
         LCALL  rom_ide_wait_not_busy
         MOV    v54,R7
         MOV    A,v54
         JNB    ACC.0,L_F644
-        LCALL  ide_read_error
+        LCALL  rom_ide_read_error
         CJNE   A,#84h,L_F644
         MOV    R5,#01h
         MOV    R7,cur_dev
@@ -901,14 +903,6 @@ L_F663:
         MOVX   @DPTR,A
 L_F668:
         MOV    R7,#00h
-        RET
-
-; Latch IDE taskfile, A = error register
-ide_read_error:
-        MOV    R7,#02h
-        LCALL  rom_ide_read_regs
-        MOV    DPTR,#8001h
-        MOVX   A,@DPTR
         RET
 
 ; COMRESET; R7!=0 (or 1737h.0 already set) forces SATA Gen1 until power off
@@ -1048,7 +1042,7 @@ L_F759:
         ANL    usb_evt,#0FDh
         ANL    sys_flags,#0E0h
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  c_lstkxdata
+        LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
         MOV    DPTR,#0418h
         MOVX   A,@DPTR
@@ -1088,7 +1082,7 @@ L_F7A3:
         MOV    A,dev_flags
         JB     ACC.6,L_F7DF
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  c_lstkxdata
+        LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
         MOV    A,usb_evt
         ANL    A,#13h
@@ -1210,16 +1204,16 @@ L_F871:
 L_F87C:
         ADD    A,#0FDh
         JZ     L_F883
-        LJMP   L_F94B
+        LJMP   rom_handle_cbw
 L_F883:
         LCALL  parse_cbw
-        LCALL  cmp_cbwlen_zero
+        LCALL  rom_cmp_cbwlen_zero
         JNZ    L_F8A6
-        LCALL  cur_dev_type
+        LCALL  rom_cur_dev_type
         CJNE   A,#01h,L_F89C
         MOV    A,dev_flags
         JNB    ACC.4,L_F899
-        LJMP   L_F925
+        LJMP   rom_handle_cbw
 L_F899:
         LJMP   sat12_nondata_sata
 L_F89C:
@@ -1227,18 +1221,18 @@ L_F89C:
         MOVX   A,@DPTR
         ORL    A,#80h
         MOVX   @DPTR,A
-        LJMP   L_F94B
+        LJMP   rom_handle_cbw
 L_F8A6:
         CLR    A
         MOV    R0,#94h
         MOV    @R0,A
-        LCALL  cur_dev_type
+        LCALL  rom_cur_dev_type
         CJNE   A,#02h,L_F8B6
         MOV    R0,#94h
         MOV    @R0,#02h
         SJMP   L_F8C3
 L_F8B6:
-        LCALL  cur_dev_type
+        LCALL  rom_cur_dev_type
         CJNE   A,#03h,L_F8C3
         MOV    R0,#94h
         MOV    @R0,#04h
@@ -1247,7 +1241,7 @@ L_F8C3:
         MOV    R0,#94h
         MOV    A,@R0
         ANL    A,#06h
-        JZ     L_F925
+        JZ     to_handle_cbw
         MOV    DPTR,#1706h
         MOVX   A,@DPTR
         ANL    A,#0FEh
@@ -1259,7 +1253,7 @@ L_F8C3:
         MOV    R6,cbw_len_b1
         MOV    R5,cbw_len_b2
         MOV    R4,cbw_len_b3
-        LCALL  st32_residue
+        LCALL  rom_st32_residue
         MOV    DPTR,#020Fh
         MOV    A,cdb5
         MOVX   @DPTR,A
@@ -1281,7 +1275,7 @@ L_F8C3:
         MOV    DPTR,#X_SENSE_CODE
         MOV    A,#02h
         MOVX   @DPTR,A
-        LCALL  cmp_cbwlen_zero
+        LCALL  rom_cmp_cbwlen_zero
         JNZ    L_F916
         MOV    DPTR,#X_CMD_STATE
         SJMP   L_F945
@@ -1294,14 +1288,12 @@ L_F91E:
         MOV    A,#02h
         MOVX   @DPTR,A
         RET
-L_F925:
-        SJMP   L_F94B
 L_F927:
         LCALL  parse_cbw
-        LCALL  cur_dev_type
-        CJNE   A,#01h,L_F949
+        LCALL  rom_cur_dev_type
+        CJNE   A,#01h,to_handle_cbw
         MOV    A,dev_flags
-        JB     ACC.4,L_F949
+        JB     ACC.4,to_handle_cbw
         LCALL  read_capacity16
         LCALL  rom_usb_ep_halted
         MOV    A,R7
@@ -1315,11 +1307,8 @@ L_F945:
         MOV    A,#03h
         MOVX   @DPTR,A
         RET
-L_F949:
-        SJMP   L_F94B
-L_F94B:
-        LCALL  rom_handle_cbw
-        RET
+to_handle_cbw:
+        LJMP   rom_handle_cbw
 
 ; Flush SATA and both PATA drives, R7=1 also STANDBY IMMEDIATE; R7 = any drive
 flush_all_drives:
@@ -1388,7 +1377,7 @@ wake_after_standby:
         JNB    ACC.6,L_F9C9
         ANL    dev_flags,#0BFh
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  c_lstkxdata
+        LCALL  rom_c_lstkxdata
         DB      00h,00h,00h,00h
 L_F9C9:
         MOV    A,dev_flags
@@ -1448,13 +1437,13 @@ L_FA1F:
         MOV    R4,#00h
         LCALL  rom_xdata_zero
         MOV    DPTR,#17B1h
-        LCALL  ld32_dptr
+        LCALL  rom_ld32_dptr
         MOV    DPTR,#X_BUF
-        LCALL  c_lstxdata
+        LCALL  rom_c_lstxdata
         MOV    DPTR,#17ADh
-        LCALL  ld32_dptr
+        LCALL  rom_ld32_dptr
         MOV    DPTR,#0804h
-        LCALL  c_lstxdata
+        LCALL  rom_c_lstxdata
         MOV    R0,#92h
         MOV    A,@R0
         JNB    ACC.2,L_FA50
@@ -1472,10 +1461,10 @@ L_FA50:
         MOV    R4,A
 L_FA56:
         MOV    DPTR,#0808h
-        LCALL  c_lstxdata
+        LCALL  rom_c_lstxdata
         CLR    A
         MOV    R7,#20h
-        LCALL  cmp_cbwlen
+        LCALL  rom_cmp_cbwlen
         JNC    L_FA78
         MOV    R6,cbw_len_b1
         MOV    R7,cbw_len_b0
@@ -1570,25 +1559,11 @@ residue_sub_xfer:
         SUBB   A,R0
         MOV    R4,A
         MOV    DPTR,#X_RESIDUE
-        LCALL  c_lstxdata
+        LCALL  rom_c_lstxdata
 
 ld32_residue:
         MOV    DPTR,#X_RESIDUE
-
-; R4..R7 = BE32 at @DPTR
-ld32_dptr:
-        MOVX   A,@DPTR
-        MOV    R4,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R5,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R6,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R7,A
-        RET
+        LJMP   rom_ld32_dptr
 
 residue_to_r0r3_sub:
         MOV    DPTR,#X_RESIDUE
@@ -1632,65 +1607,7 @@ cmp32_pio_r4r7:
         MOV    R1,v57
         MOV    R0,v56
         CLR    C
-        LJMP   c_ulcmp
-
-cbw_copy_byte:
-        MOV    R7,v54
-        MOV    A,#00h
-        ADD    A,R7
-        MOV    DPL,A
-        CLR    A
-        ADDC   A,#08h
-        MOV    DPH,A
-        MOVX   A,@DPTR
-        MOV    R7,A
-        MOV    R6,v54
-        MOV    A,R6
-        MOV    R4,#00h
-        MOV    R3,#00h
-        ADD    A,#29h
-        MOV    R1,A
-        MOV    A,R4
-        ADDC   A,#00h
-
-cbw_store_byte:
-        MOV    R2,A
-        MOV    A,R7
-        LCALL  c_cstptr
-        INC    v54
-        MOV    A,v54
-        RET
-
-cmp_cbwlen_zero:
-        CLR    A
-        MOV    R7,A
-
-cmp_cbwlen:
-        MOV    R6,A
-        MOV    R5,A
-        MOV    R4,A
-        MOV    R3,cbw_len_b0
-        MOV    R2,cbw_len_b1
-        MOV    R1,cbw_len_b2
-        MOV    R0,cbw_len_b3
-        CLR    C
-        LJMP   c_ulcmp
-
-csw_ptr:
-        MOV    R0,#8Dh
-        MOV    A,@R0
-        MOV    R6,A
-        INC    R0
-        MOV    A,@R0
-        MOV    R7,A
-        ADD    A,#41h
-
-dptr_r6_a:
-        MOV    DPL,A
-        CLR    A
-        ADDC   A,R6
-        MOV    DPH,A
-        RET
+        LJMP   rom_c_ulcmp
 
 ld32b_residue:
         MOV    R7,A
@@ -1698,36 +1615,7 @@ ld32b_residue:
         MOV    R5,A
         MOV    R4,A
         MOV    DPTR,#X_RESIDUE
-
-; R0..R3 = BE32 at @DPTR
-ld32b_dptr:
-        MOVX   A,@DPTR
-        MOV    R0,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R1,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R2,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R3,A
-        RET
-
-ld32_xferlen:
-        MOV    DPTR,#X_XFER_LEN
-        MOVX   A,@DPTR
-        MOV    R4,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R5,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R6,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R7,A
-        RET
+        LJMP   rom_ld32b_dptr
 
 ; R4..R7 += R0..R3
 add32:
@@ -1752,25 +1640,12 @@ sata_det:
         ANL    A,#0Fh
         RET
 
-cur_dev_type:
-        MOV    A,#4Fh
-        ADD    A,cur_dev
-        MOV    R0,A
-        MOV    A,@R0
-        RET
-
 clr_pio_err:
         MOV    DPTR,#1706h
         MOVX   A,@DPTR
         ANL    A,#0DFh
         MOVX   @DPTR,A
         MOV    DPTR,#X_RESIDUE
-        RET
-
-ide_wait_args:
-        MOV    R5,#0B8h
-        MOV    R4,#88h
-        MOV    R7,#80h
         RET
 
 ; A = 0 if DET_STATE is 5 (no drive)
@@ -1780,145 +1655,11 @@ det_state_xor5:
         XRL    A,#05h
         RET
 
-st32_residue:
-        MOV    DPTR,#X_RESIDUE
-        LJMP   c_lstxdata
-; FBD4-FC19 not referenced
-        DB      0BBh,01h,06h,89h,82h,8Ah,83h,0E0h,22h,50h,02h,0E7h,22h,0BBh,0FEh,02h
-        DB      0E3h,22h,89h,82h,8Ah,83h,0E4h,93h,22h,0BBh,01h,0Ch,0E5h,82h,29h,0F5h
-        DB      82h,0E5h,83h,3Ah,0F5h,83h,0E0h,22h,50h,06h,0E9h,25h,82h,0F8h,0E6h,22h
-        DB      0BBh,0FEh,06h,0E9h,25h,82h,0F8h,0E2h,22h,0E5h,82h,29h,0F5h,82h,0E5h,83h
-        DB      3Ah,0F5h,83h,0E4h,93h,22h
-
-; Keil ?C?CSTPTR
-c_cstptr:
-        CJNE   R3,#01h,L_FC23
-        MOV    DPL,R1
-        MOV    DPH,R2
-        MOVX   @DPTR,A
-        RET
-L_FC23:
-        JNC    L_FC27
-        MOV    @R1,A
-        RET
-L_FC27:
-        CJNE   R3,#0FEh,L_FC2B
-        MOVX   @R1,A
-L_FC2B:
-        RET
-; FC2C-FCD8 not referenced
-        DB      0EFh,8Dh,0F0h,0A4h,0A8h,0F0h,0CFh,8Ch,0F0h,0A4h,28h,0CEh,8Dh,0F0h,0A4h,2Eh
-        DB      0FEh,22h,0BBh,01h,10h,0E5h,82h,29h,0F5h,82h,0E5h,83h,3Ah,0F5h,83h,0E0h
-        DB      0F5h,0F0h,0A3h,0E0h,22h,50h,09h,0E9h,25h,82h,0F8h,86h,0F0h,08h,0E6h,22h
-        DB      0BBh,0FEh,0Ah,0E9h,25h,82h,0F8h,0E2h,0F5h,0F0h,08h,0E2h,22h,0E5h,83h,2Ah
-        DB      0F5h,83h,0E9h,93h,0F5h,0F0h,0A3h,0E9h,93h,22h,0BBh,01h,0Dh,0C5h,82h,29h
-        DB      0C5h,82h,0C5h,83h,3Ah,0C5h,83h,02h,0FDh,79h,50h,11h,0C5h,82h,29h,0F8h
-        DB      08h,0E5h,0F0h,26h,0F6h,18h,0F5h,0F0h,0E5h,82h,36h,0F6h,22h,0BBh,0FEh,11h
-        DB      0C5h,82h,29h,0F8h,08h,0E2h,25h,0F0h,0F5h,0F0h,0F2h,18h,0E2h,35h,82h,0F2h
-        DB      22h,0F8h,0E5h,82h,29h,0F5h,82h,0E5h,83h,2Ah,0F5h,83h,74h,01h,93h,25h
-        DB      0F0h,0F5h,0F0h,0E4h,93h,38h,22h,0EBh,9Fh,0F5h,0F0h,0EAh,9Eh,42h,0F0h,0E9h
-        DB      9Dh,42h,0F0h,0ECh,64h,80h,0C8h,64h,80h,98h,45h,0F0h,22h
-
-; Keil ?C?ULCMP
-c_ulcmp:
-        MOV    A,R3
-        SUBB   A,R7
-        MOV    B,A
-        MOV    A,R2
-        SUBB   A,R6
-        ORL    B,A
-        MOV    A,R1
-        SUBB   A,R5
-        ORL    B,A
-        MOV    A,R0
-        SUBB   A,R4
-        ORL    A,B
-        RET
-; FCEA-FCFC not referenced
-        DB      0E8h,60h,0Fh,0ECh,0C3h,13h,0FCh,0EDh,13h,0FDh,0EEh,13h,0FEh,0EFh,13h,0FFh
-        DB      0D8h,0F1h,22h
-
-; Keil ?C?LSHL
-c_lshl:
-        MOV    A,R0
-        JZ     L_FD0F
-L_FD00:
-        MOV    A,R7
-        CLR    C
-        RLC    A
-        MOV    R7,A
-        MOV    A,R6
-        RLC    A
-        MOV    R6,A
-        MOV    A,R5
-        RLC    A
-        MOV    R5,A
-        MOV    A,R4
-        RLC    A
-        MOV    R4,A
-        DJNZ   R0,L_FD00
-L_FD0F:
-        RET
-
-; Keil ?C?LSTXDATA
-c_lstxdata:
-        MOV    A,R4
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOV    A,R5
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOV    A,R6
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOV    A,R7
-        MOVX   @DPTR,A
-        RET
-
-; Keil ?C?LSTKXDATA: store the 4 bytes after the call at @DPTR
-c_lstkxdata:
-        MOV    R0,DPL
-        MOV    B,DPH
-        POP    DPH
-        POP    DPL
-        LCALL  c_lstk_byte
-        LCALL  c_lstk_byte
-        LCALL  c_lstk_byte
-        LCALL  c_lstk_byte
-        CLR    A
-        JMP    @A+DPTR
-
-c_lstk_byte:
-        CLR    A
-        MOVC   A,@A+DPTR
-        INC    DPTR
-        XCH    A,DPH
-        XCH    A,B
-        XCH    A,DPH
-        XCH    A,R0
-        XCH    A,DPL
-        XCH    A,R0
-        MOVX   @DPTR,A
-        INC    DPTR
-        XCH    A,DPH
-        XCH    A,B
-        XCH    A,DPH
-        XCH    A,R0
-        XCH    A,DPL
-        XCH    A,R0
-        RET
-; FD4D-FD8E not referenced
-        DB      0D0h,83h,0D0h,82h,0F8h,0E4h,93h,70h,12h,74h,01h,93h,70h,0Dh,0A3h,0A3h
-        DB      93h,0F8h,74h,01h,93h,0F5h,82h,88h,83h,0E4h,73h,74h,02h,93h,68h,60h
-        DB      0EFh,0A3h,0A3h,0A3h,80h,0DFh,8Ah,83h,89h,82h,0E4h,73h,0C5h,0F0h,0F8h,0A3h
-        DB      0E0h,28h,0F0h,0C5h,0F0h,0F8h,0E5h,82h,15h,82h,70h,02h,15h,83h,0E0h,38h
-        DB      0F0h,22h
-
 ; Copy CBW tag/length/CDB from the 800h buffer to IRAM
 parse_cbw:
         MOV    v54,#04h
 L_FD92:
-        LCALL  cbw_copy_byte
+        LCALL  rom_cbw_copy_byte
         CJNE   A,#08h,L_FD92
         MOV    v54,#08h
 L_FD9B:
@@ -1947,23 +1688,17 @@ L_FD9B:
         MOV    R1,A
         MOV    A,#00h
         ADDC   A,R4
-        LCALL  cbw_store_byte
+        LCALL  rom_cbw_store_byte
         CJNE   A,#0Ch,L_FD9B
         MOV    v54,#0Ch
 L_FDC8:
-        LCALL  cbw_copy_byte
+        LCALL  rom_cbw_copy_byte
         CJNE   A,#1Fh,L_FDC8
         MOV    cbw_tag3,v30
         MOV    cbw_tag2,v2F
         MOV    cbw_tag1,v2E
         MOV    cbw_tag0,v2D
         RET
-; FDDB-FE18 not referenced
-        DB      0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh
-        DB      0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh
-        DB      0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh
-        DB      0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh
-
 ; Hook 2: SATA detection, signature wait, IDENTIFY
 storage_init:
         MOV    A,dev_flags

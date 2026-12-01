@@ -54,6 +54,25 @@ rom_h_6B27               CODE 6B27h
 rom_h_6B3A               CODE 6B3Ah
 rom_h_6B4B_x8028         CODE 6B4Bh
 
+
+; ROM helpers that are byte-identical to helpers in the 0937 overlay
+rom_c_ulcmp              CODE 10C5h
+rom_c_lshl               CODE 10E9h
+rom_c_lstxdata           CODE 10FCh
+rom_c_lstkxdata          CODE 1108h
+rom_ide_read_error       CODE 1CBDh
+rom_cur_dev_type         CODE 288Eh
+rom_cmp_cbwlen_zero      CODE 2A89h
+rom_cmp_cbwlen           CODE 2A8Bh
+rom_cbw_copy_byte        CODE 2A9Ah
+rom_cbw_store_byte       CODE 2AB5h
+rom_csw_ptr              CODE 2AD3h
+rom_dptr_r6_a            CODE 2ADCh
+rom_ld32_xferlen         CODE 2B20h
+rom_ld32_dptr            CODE 2B23h
+rom_st32_residue         CODE 2B45h
+rom_ide_wait_args        CODE 3707h
+rom_ld32b_dptr           CODE 3B1Fh
 ; IRAM
 usb_evt                  DATA 20h
 sys_flags                DATA 21h
