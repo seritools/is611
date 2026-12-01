@@ -3,6 +3,9 @@
 ## Firmware
 
 - **Based on the latest patch firmware 09.37.**
+- **Updated config defaults**
+  - Idle spin-down: Drives spin down after 5 minutes idle.
+  - The adapter reports the drive's own name instead of fixed vendor/product strings.
 
 ## Tools
 

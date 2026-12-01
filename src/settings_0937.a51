@@ -17,7 +17,7 @@ PID             EQU 0611h
 ; ROM: with USE_VENDOR_NAME = 0 the INQUIRY product comes from the drive's
 ; IDENTIFY model string. Max 31 characters each, the ROM uses the first
 ; 8 (vendor) / 16 (product).
-USE_VENDOR_NAME EQU 1
+USE_VENDOR_NAME EQU 0
 MANU_STRING     MACRO
         CB      'I','n','n','o','s','t','o','r'
         ENDM
@@ -36,8 +36,8 @@ SERIAL_STRING   MACRO                   ; max 31 characters
 ; MOTOR_SLEEP_S it flushes the cache and sends STANDBY IMMEDIATE.
 ; Not verified: at boot the 0937 patch doubles the limit when only a SATA
 ; drive is attached. Measure the real timeout before relying on it.
-MOTOR_SLEEP     EQU 0
-MOTOR_SLEEP_S   EQU 60
+MOTOR_SLEEP     EQU 1
+MOTOR_SLEEP_S   EQU 300
 
 ; Options byte 5Eh
 OPT_MOTOR_SLEEP EQU 01h                 ; enable idle spin-down
