@@ -32,6 +32,8 @@
 - **`hdparm -C`, `-y` and `-N` work** (IDE and SATA). `-N` is right for drives over 128 GB.
 - **Slow or dead IDE drives no longer keep the adapter off USB.** It waits up to 35 s for the drive
   at power-up, then starts without IDE.
+- **Unreadable sectors no longer look like a hang.** They are reported as a read error at once.
+  Linux used to retry until it timed out, and `probe` took minutes.
 - **Interface CRC errors report the right transfer length.**
 
 ## Tools

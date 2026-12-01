@@ -304,7 +304,21 @@ st_ide_done:
         MOV    A,R7
         JNB    ACC.0,st_ide_ok
         ACALL  pata_dma_abort_all
+        ; the drive's error decides the sense: Linux requeues HARDWARE ERROR
+        ; without counting retries (usb-storage sets retry_hwerror), so an
+        ; IDNF or UNC as the ROM's code 9 is read again until the command
+        ; times out. Only an interface CRC error keeps code 9
+        MOV    R7,#02h
+        LCALL  rom_ide_read_regs
+        MOV    DPTR,#8001h
+        MOVX   A,@DPTR
+        JNB    ACC.7,st_ide_medium
         LCALL  rom_sense_9
+        SJMP   st_to_csw
+st_ide_medium:
+        MOV    DPTR,#X_SENSE_CODE
+        MOV    A,#05h                   ; MEDIUM ERROR
+        MOVX   @DPTR,A
         SJMP   st_to_csw
 st_ide_ok:
         MOV    R7,cur_dev
@@ -329,6 +343,9 @@ st_ide_sense:
 st_to_csw:
         MOV    DPTR,#X_CMD_STATE
         SJMP   state_3
+st_busy_pio:
+        ACALL  idle_reset
+        AJMP   main_tail
 st_pio:
         MOV    DPTR,#8031h
         MOVX   A,@DPTR
@@ -336,7 +353,7 @@ st_pio:
         MOV    DPTR,#1706h
         MOVX   A,@DPTR
         JC     st_pio_go
-        JNB    ACC.0,st_busy
+        JNB    ACC.0,st_busy_pio
 st_pio_go:
         ANL    A,#0FEh
         MOVX   @DPTR,A
@@ -1390,7 +1407,7 @@ si_ata:
         MOV    @R0,A
         MOV    R7,#0A1h                 ; IDENTIFY PACKET DEVICE
 si_identify:
-        ACALL  sata_identify
+        LCALL  sata_identify
         JNC    si_identify_failed
         MOV    DPTR,#0604h
         MOVX   A,@DPTR
@@ -1411,7 +1428,7 @@ sata_wait_signature:
 sig_outer:
         MOV    wait_cnt,#100
 sig_poll:
-        LCALL  sata_sig
+        ACALL  sata_sig
         JNZ    sig_done
         MOV    R7,#10
         LCALL  rom_delay_r7
