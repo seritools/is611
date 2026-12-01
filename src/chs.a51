@@ -527,13 +527,7 @@ ata_sense_store:
         CJNE   R3,#17,ata_sense_byte
         LCALL  rom_request_sense_send
         LCALL  rom_sense_clear
-        LCALL  rom_usb_ep_halted
-        MOV    A,R7
-        MOV    DPTR,#X_CMD_STATE
-        JZ     ata_sense_done
-        LJMP   L_F941
-ata_sense_done:
-        LJMP   L_F945
+        LJMP   csw_next_state
 
 ; Sense bytes 1..17: constants, or 9030h + n for the D2H FIS registers
 ata_sense_map:

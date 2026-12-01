@@ -894,54 +894,46 @@ FIS_SAT16:
         DB     cdb14, cdb4, cdb8, cdb10, cdb12, cdb13, cdb7, cdb9, cdb11, cdb3
         DB     cdb6, cdb5, 0, cdb15
 
-; Runs before ROM handle_cbw: 4K flag, SAT(12), READ CAPACITY(16)
+; Runs before ROM handle_cbw: 4K flag, ATA pass-through, READ CAPACITY(16)
 cbw_prefilter:
-        MOV    DPTR,#0280h
-        MOVX   A,@DPTR
-        ANL    A,#0F7h
-        MOVX   @DPTR,A
+        ; 280h bit 3: 4K sector emulation (IRAM 92h bit 2) applies, LUN 0 only
         MOV    R0,#92h
         MOV    A,@R0
-        JNB    ACC.2,L_F871
+        MOV    C,ACC.2
         MOV    DPTR,#X_CBW_LUN
         MOVX   A,@DPTR
-        JNZ    L_F871
+        JZ     prefilter_lun0
+        CLR    C
+prefilter_lun0:
         MOV    DPTR,#0280h
         MOVX   A,@DPTR
-        ORL    A,#08h
+        MOV    ACC.3,C
         MOVX   @DPTR,A
-L_F871:
         MOV    DPTR,#X_CBW_CDB
         MOVX   A,@DPTR
-        CJNE   A,#85h,L_NOT_SAT16
-        SJMP   L_F883
-L_NOT_SAT16:
 IF RC16_4K
-        ADD    A,#62h
-        JNZ    L_F87C
+        CJNE   A,#9Eh,prefilter_not_rc16
         LJMP   L_F927
-L_F87C:
-        ADD    A,#0FDh
-ELSE
-        XRL    A,#0A1h
+prefilter_not_rc16:
 ENDIF
-        JZ     L_F883
-        LJMP   rom_handle_cbw
-L_F883:
+        CJNE   A,#85h,prefilter_not16
+        SJMP   prefilter_sat
+prefilter_not16:
+        CJNE   A,#0A1h,to_handle_cbw
+prefilter_sat:
         ACALL  parse_cbw
         LCALL  rom_cmp_cbwlen_zero
         JNZ    to_handle_cbw            ; with data: the ROM's pass-through
         LCALL  rom_cur_dev_type
-        CJNE   A,#01h,L_F89C
-        JNB    dev_flags.4,L_F899
-        LJMP   rom_handle_cbw
-L_F899:
+        CJNE   A,#01h,prefilter_ide
+        JB     dev_flags.4,to_handle_cbw ; ATAPI
         AJMP   sat_nondata_sata
-L_F89C:
+prefilter_ide:
         MOV    DPTR,#X_CBW_FLAGS
         MOVX   A,@DPTR
         ORL    A,#80h
         MOVX   @DPTR,A
+to_handle_cbw:
         LJMP   rom_handle_cbw
 IF RC16_4K
 L_F927:
@@ -950,21 +942,23 @@ L_F927:
         CJNE   A,#01h,to_handle_cbw
         JB     dev_flags.4,to_handle_cbw
         LCALL  read_capacity16
+        SJMP   csw_next_state
+ENDIF
+
+; Next BOT state after a command answered here: 1 if the host has to clear
+; a halt first, else 3 (send the CSW)
+csw_next_state:
         LCALL  rom_usb_ep_halted
         MOV    A,R7
         MOV    DPTR,#X_CMD_STATE
-        JZ     L_F945
-ENDIF
-L_F941:
+        JZ     csw_next_3
         MOV    A,#01h
-        MOVX   @DPTR,A
-        RET
-L_F945:
+        SJMP   csw_next_set
+csw_next_3:
         MOV    A,#03h
+csw_next_set:
         MOVX   @DPTR,A
         RET
-to_handle_cbw:
-        LJMP   rom_handle_cbw
 
 ; Flush SATA and both PATA drives, R7=1 also STANDBY IMMEDIATE; R7 = any drive
 flush_all_drives:
