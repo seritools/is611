@@ -30,6 +30,8 @@
 - **Pass-through reads of more than one sector**, for example SMART logs.
 - **Commands the drive rejects return an error** instead of hanging the adapter.
 - **`hdparm -C`, `-y` and `-N` work** (IDE and SATA). `-N` is right for drives over 128 GB.
+- **Slow or dead IDE drives no longer keep the adapter off USB.** It waits up to 35 s for the drive
+  at power-up, then starts without IDE.
 - **Interface CRC errors report the right transfer length.**
 
 ## Tools

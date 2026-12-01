@@ -31,22 +31,77 @@ chs_heads       DATA 7Fh
 ;------------------------------------------------------------------------------
 
 ; Replaces rom_pata_bus_init. Old drives need several seconds after power up.
+; Every ROM register access waits up to 35 s for BSY, so a bus that stays
+; busy (a dead drive, or FFh floating) would keep the adapter off USB for
+; minutes: give it as long as the ROM would once (ATA allows 31 s after a
+; reset; a master jumpered for a slave that isn't there waits that long),
+; then go on without IDE. Next to a SATA drive the ROM's init runs as before.
 chs_bus_init:
+        JNB    dev_flags.0,chs_bus_alone
         LCALL  rom_pata_bus_init
+        SJMP   chs_bus_probed
+chs_bus_alone:
+        ; end the reset ide_nien_clear started (8000h.3 = RESET-), as
+        ; rom_pata_soft_reset leaves it; its second reset would cost another 31 s
+        MOV    DPTR,#8000h
+        MOVX   A,@DPTR
+        ORL    A,#0Ah
+        MOVX   @DPTR,A
+        ACALL  chs_bus_select
+        MOV    R4,#HIGH 35000
+        MOV    R5,#LOW 35000
+        ACALL  chs_bus_status
+        JB     ACC.7,chs_bus_none
+        ; rom_pata_bus_init after its reset
+        MOV    DPTR,#17BEh
+        MOVX   A,@DPTR
+        JNB    ACC.5,chs_bus_probe
+        MOV    DPTR,#8010h
+        MOVX   A,@DPTR
+        ORL    A,#10h
+        ANL    A,#0BFh
+        MOVX   @DPTR,A
+chs_bus_probe:
+        LCALL  rom_pata_bus_init_probe
+chs_bus_probed:
         LCALL  rom_pata_any_drive
         JNZ    chs_bus_found
         JB     dev_flags.0,chs_bus_found      ; a SATA drive is there, don't wait for IDE
         MOV    chs_retry,#60
 chs_bus_wait:
-        MOV    R7,#0A0h
-        LCALL  rom_ide_select_device
-        MOV    A,R7
+        ACALL  chs_bus_select
+        MOV    R4,#0
+        MOV    R5,#100
+        ACALL  chs_bus_status
+        MOV    chs_sel,A
+        JB     ACC.7,chs_bus_again
         JB     ACC.6,chs_bus_ready      ; DRDY
-        MOV    R7,#200
+chs_bus_again:
+        MOV    R7,#100
         LCALL  rom_delay_r7
         DJNZ   chs_retry,chs_bus_wait
+        MOV    A,chs_sel
+        JB     ACC.7,chs_bus_found      ; still busy: no probe
 chs_bus_ready:
         LCALL  rom_pata_bus_init_probe
+        SJMP   chs_bus_found
+chs_bus_none:
+        ; what rom_pata_bus_init does besides the probe, with no drive in the table
+        MOV    R7,#LOW DEV_TABLE
+        MOV    R6,#HIGH DEV_TABLE
+        MOV    R5,#30
+        MOV    R4,#0
+        LCALL  rom_xdata_zero
+        MOV    DPTR,#17BEh
+        MOVX   A,@DPTR
+        JNB    ACC.5,chs_bus_none_pm
+        MOV    DPTR,#8010h
+        MOVX   A,@DPTR
+        ANL    A,#0BFh
+        MOVX   @DPTR,A
+chs_bus_none_pm:
+        MOV    R7,#8
+        LCALL  rom_power_mode_set
 chs_bus_found:
         CLR    A
         MOV    R7,A
@@ -58,6 +113,21 @@ chs_bus_each:
         MOV    A,chs_dev
         CJNE   A,#2,chs_bus_each
         AJMP   chs_set_xfer_modes
+
+; Select the master without the ROM's 35 s BSY wait
+chs_bus_select:
+        MOV    DPTR,#8006h
+        MOV    A,#0A0h
+        MOVX   @DPTR,A
+        MOV    R7,#40h
+        LJMP   rom_ide_write_regs
+
+; Wait up to R4:R5 ms for BSY to clear, A = status
+chs_bus_status:
+        MOV    R7,#80h
+        LCALL  rom_ide_wait_not_busy
+        MOV    A,R7
+        RET
 
 ; DPTR = drive table +1, R0 = geometry +1, R6 = 4 for drive chs_dev
 chs_entry_ptrs:
