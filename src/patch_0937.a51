@@ -319,7 +319,9 @@ L_F27F:
 L_F282:
         MOV    DPTR,#8000h
         MOVX   A,@DPTR
-        JB     ACC.7,L_F301
+        JNB    ACC.7,L_F289
+        LJMP   L_F301
+L_F289:
         MOV    DPTR,#8022h
         MOVX   A,@DPTR
         JNB    ACC.0,L_F293
@@ -380,6 +382,13 @@ L_F2E1:
         MOV    R7,cur_dev
         LCALL  rom_pata_dev_flags_update_b
 L_F2F7:
+        ; a short IDE pass-through is done before this loop sees it, so the
+        ; residue was never reduced and Linux drops the data
+        MOV    DPTR,#1705h
+        MOVX   A,@DPTR
+        JNB    ACC.7,L_PT_RESIDUE_OK    ; ROM: set for ATA pass-through
+        LCALL  residue_sub_xfer
+L_PT_RESIDUE_OK:
         CLR    A
         MOV    DPTR,#X_SENSE_CODE
         MOVX   @DPTR,A

@@ -21,6 +21,10 @@
 - **ATA pass-through without data no longer hangs the adapter.** For example, the SMART status query
   Linux sends at plug-in left the drive inaccessible. `smartctl -H` now reports the health status.
 
+## IDE
+
+- **Pass-through IDENTIFY and SMART data reach Linux.** Linux used to drop the data.
+
 ## Tools
 
 - **One program, `is611`, for Windows and Linux**, with flashing built in. On Linux a udev rule
