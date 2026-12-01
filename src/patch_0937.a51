@@ -1411,57 +1411,51 @@ sata_sig:
         CPL    A
         RET
 
-; Hook 13: ROM power_mode_set plus 106h |= 83h for SATA-only standby
+; Hook 13: ROM power_mode_set plus 106h |= 83h for SATA-only standby.
+; R7 = 8: active, else idle
 power_mode_set:
-        MOV    v5C,R7
-        MOV    A,v5C
-        XRL    A,#08h
-        JNZ    L_FFD3
+        CJNE   R7,#08h,pm_idle
         SETB   dev_flags.3
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
-        JNB    ACC.3,L_FFB5
-        JNB    dev_flags.0,L_FFB5
+        JNB    ACC.3,pm_active
+        JNB    dev_flags.0,pm_active
         LCALL  rom_pata_any_drive
-        JNZ    L_FFB5
+        JNZ    pm_active
         MOV    DPTR,#0106h
         MOVX   A,@DPTR
         ORL    A,#83h
-        SJMP   L_FFC9
-L_FFB5:
-        LCALL  rom_pata_any_drive
-        JZ     L_FFC3
-        JNB    sys_flags.0,L_FFC3
-        ACALL  chs_set_xfer_modes
-L_FFC3:
+        SJMP   pm_active_set
+pm_active:
+        ACALL  pm_ide_modes
         MOV    DPTR,#0106h
         MOVX   A,@DPTR
         ANL    A,#0FEh
-L_FFC9:
+pm_active_set:
         MOVX   @DPTR,A
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
         ORL    A,#10h
-        MOVX   @DPTR,A
-        SJMP   L_FFEB
-L_FFD3:
+        SJMP   pm_done
+pm_idle:
         CLR    dev_flags.3
-        LCALL  rom_pata_any_drive
-        JZ     L_FFE4
-        JNB    sys_flags.0,L_FFE4
-        ACALL  chs_set_xfer_modes
-L_FFE4:
+        ACALL  pm_ide_modes
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
         ANL    A,#0EFh
+pm_done:
         MOVX   @DPTR,A
-L_FFEB:
         LJMP   rom_nop4_ret
+
+; Configured with an IDE drive: program its transfer mode again
+pm_ide_modes:
+        LCALL  rom_pata_any_drive
+        JZ     gpio_led_stub
+        JNB    sys_flags.0,gpio_led_stub
+        AJMP   chs_set_xfer_modes
 
 ; Hook 14: swallows every ROM gpio_led_set call
 gpio_led_stub:
-        MOV    v53,R7
-        MOV    v54,R5
         RET
 
 $INCLUDE(chs.a51)
