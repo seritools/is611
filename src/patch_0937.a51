@@ -1457,50 +1457,29 @@ det_state_xor5:
         XRL    A,#05h
         RET
 
-; Copy CBW tag/length/CDB from the 800h buffer to IRAM
+; Copy the CBW at 800h to IRAM: tag (also to v2D..v30, as the ROM does),
+; data length big endian, then flags, LUN, CDB length and CDB
 parse_cbw:
-        MOV    v54,#04h
-L_FD92:
-        LCALL  rom_cbw_copy_byte
-        CJNE   A,#08h,L_FD92
-        MOV    v54,#08h
-L_FD9B:
-        MOV    R7,v54
-        MOV    A,#00h
-        ADD    A,R7
-        MOV    DPL,A
-        CLR    A
-        ADDC   A,#08h
-        MOV    DPH,A
+        MOV    DPTR,#X_BUF + 4
+        MOV    R0,#v2D
+parse_cbw_byte:
+        CJNE   R0,#cbw_tag0,parse_cbw_copy
+        MOV    DPL,#LOW (X_BUF + 4)
+parse_cbw_copy:
         MOVX   A,@DPTR
-        MOV    R7,A
-        MOV    R6,v54
-        MOV    A,R6
-        MOV    R5,A
-        CLR    C
-        MOV    A,#0Fh
-        SUBB   A,R5
-        MOV    R5,A
-        CLR    A
-        SUBB   A,#00h
-        MOV    R4,A
-        MOV    R3,#00h
-        MOV    A,#2Dh
-        ADD    A,R5
-        MOV    R1,A
-        MOV    A,#00h
-        ADDC   A,R4
-        LCALL  rom_cbw_store_byte
-        CJNE   A,#0Ch,L_FD9B
-        MOV    v54,#0Ch
-L_FDC8:
-        LCALL  rom_cbw_copy_byte
-        CJNE   A,#1Fh,L_FDC8
-        MOV    cbw_tag3,v30
-        MOV    cbw_tag2,v2F
-        MOV    cbw_tag1,v2E
-        MOV    cbw_tag0,v2D
+        MOV    @R0,A
+        INC    DPTR
+        INC    R0
+        CJNE   R0,#cbw_tag3 + 1,parse_cbw_byte
+        ; the length arrived little endian at cbw_len_b3..b0
+        MOV    A,cbw_len_b3
+        XCH    A,cbw_len_b0
+        MOV    cbw_len_b3,A
+        MOV    A,cbw_len_b2
+        XCH    A,cbw_len_b1
+        MOV    cbw_len_b2,A
         RET
+
 ; Hook 2: SATA detection, signature wait, IDENTIFY
 storage_init:
         JNB    dev_flags.0,L_FE21
