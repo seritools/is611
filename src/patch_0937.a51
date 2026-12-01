@@ -1262,181 +1262,111 @@ parse_cbw_copy:
         MOV    cbw_len_b2,A
         RET
 
-; Hook 2: SATA detection, signature wait, IDENTIFY
+; Hook 2: SATA detection. 179Dh: 1 = look for a drive (retries COMRESET
+; until it answers), 3 = linked, 4 = identified, 5 = none
+si_ret:
+        RET
 storage_init:
-        JNB    dev_flags.0,L_FE21
-        LJMP   L_FF8F
-L_FE21:
-        ACALL  det_state_xor5
-        JNZ    L_FE29
-        LJMP   L_FF8F
-L_FE29:
+        JB     dev_flags.0,si_ret
         MOV    DPTR,#X_DET_STATE
         MOVX   A,@DPTR
-        CJNE   A,#01h,L_FE34
-        MOV    R7,#01h
-        SJMP   L_FE36
-L_FE34:
-        MOV    R7,#00h
-L_FE36:
-        MOV    v58,R7
-        MOV    DPTR,#X_DET_STATE
-        MOVX   A,@DPTR
-        ADD    A,#0FDh
-        JZ     L_FE97
-        ADD    A,#02h
-        JZ     L_FE47
-        LJMP   L_FF8F
-L_FE47:
+        MOV    v58,#0
+        CJNE   A,#3,si_not_linked
+        SJMP   si_sig
+si_not_linked:
+        CJNE   A,#1,si_ret
+        INC    v58
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
-        JNB    ACC.1,L_FE5C
-L_FE4E:
+        JNB    ACC.1,si_poll_det
+si_wait_det:
         ACALL  sata_det
-        JZ     L_FE4E
-L_FE53:
+        JZ     si_wait_det
+si_wait_sig:
         MOV    DPTR,#X_SATA_SIG
         MOVX   A,@DPTR
         CPL    A
-        JNZ    L_FE97
-        SJMP   L_FE53
-L_FE5C:
-        MOV    v57,#64h
-L_FE5F:
-        MOV    A,v57
-        JZ     L_FE73
+        JZ     si_wait_sig
+        SJMP   si_sig
+si_poll_det:
+        MOV    v57,#100
+si_poll_det_1:
         ACALL  sata_det
-        JNZ    L_FE73
-        DEC    v57
+        JNZ    si_linked
         LCALL  rom_delay_1ms
-        SJMP   L_FE5F
-L_FE73:
-        MOV    A,v57
-        JZ     L_FE90
+        DJNZ   v57,si_poll_det_1
+        LJMP   rom_det_state_5
+si_linked:
         MOV    DPTR,#X_DET_STATE
         MOV    A,#03h
         MOVX   @DPTR,A
-        MOV    R7,num_devices
-        MOV    A,#4Fh
-        ADD    A,R7
+        MOV    A,#dev_type0
+        ADD    A,num_devices
         MOV    R0,A
-        MOV    @R0,#01h
+        MOV    @R0,#01h                 ; SATA
         INC    num_devices
         MOV    R7,#28h
         LCALL  rom_delay_r7
-        SJMP   L_FE97
-L_FE90:
-        LJMP   rom_det_state_5
-L_FE97:
-        CLR    A
-        MOV    v57,A
-L_FEA0:
-        MOV    A,v57
-        CLR    C
-        SUBB   A,#08h
-        JC     L_FEAE
+si_sig:
+        MOV    v57,#0
+si_retry:
         MOV    A,v58
-        JNZ    L_FEAE
-        LJMP   L_FF8F
-L_FEAE:
-        MOV    DPTR,#X_SATA_SIG
-        MOVX   A,@DPTR
-        MOV    v54,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    v55,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    v56,A
-        MOV    A,v54
-        CPL    A
-        JNZ    L_FF0E
-        MOV    A,v55
-        CPL    A
-        JNZ    L_FF0E
-        MOV    A,v56
-        CPL    A
-        JNZ    L_FF0E
+        JNZ    si_try
         MOV    A,v57
-        SETB   C
-        SUBB   A,#04h
-        JC     L_FEDA
+        CJNE   A,#8,$+3
+        JNC    si_ret
+si_try:
+        ACALL  sata_sig
+        JNZ    si_found
+        ; COMRESET, at Gen1 from the 6th try unless retrying until found
+        MOV    R7,#0
         MOV    A,v58
-        JNZ    L_FEDA
-        MOV    R7,#01h
-        SJMP   L_FEDC
-L_FEDA:
-        CLR    A
-        MOV    R7,A
-L_FEDC:
+        JNZ    si_reset
+        MOV    A,v57
+        CJNE   A,#5,$+3
+        JC     si_reset
+        INC    R7
+si_reset:
         ACALL  sata_comreset
         ACALL  sata_wait_signature
         INC    v57
-        SJMP   L_FEA0
-
-; Wait up to 31 s for the drive's signature after COMRESET. Large drives
-; (e.g. 6 TB) take seconds, resetting again too early never lets them finish.
-sata_wait_signature:
-        MOV    v59,#31
-L_SIG_OUTER:
-        MOV    wait_cnt,#100
-L_SIG_POLL:
-        MOV    DPTR,#X_SATA_SIG
-        MOVX   A,@DPTR
-        CPL    A
-        JNZ    L_SIG_DONE
-        INC    DPTR
-        MOVX   A,@DPTR
-        CPL    A
-        JNZ    L_SIG_DONE
-        INC    DPTR
-        MOVX   A,@DPTR
-        CPL    A
-        JNZ    L_SIG_DONE
-        MOV    R7,#10
-        LCALL  rom_delay_r7
-        DJNZ   wait_cnt,L_SIG_POLL
-        DJNZ   v59,L_SIG_OUTER
-L_SIG_DONE:
-        RET
-L_FF0E:
+        SJMP   si_retry
+si_found:
         ORL    dev_flags,#03h
         MOV    R0,#93h
         MOV    A,@R0
         ANL    A,#0FEh
         MOV    @R0,A
+        ; ATAPI (14h EBh) or SEMB (3Ch C3h) signature
         CLR    dev_flags.4
         MOV    A,v55
         XRL    A,#3Ch
-        JZ     L_FF31
+        JZ     si_atapi
+        XRL    A,#3Ch XOR 14h
+        JZ     si_atapi
         MOV    A,v56
         XRL    A,#0C3h
-        JZ     L_FF31
-        MOV    A,v55
-        XRL    A,#14h
-        JZ     L_FF31
-        MOV    A,v56
-        CJNE   A,#0EBh,L_FF34
-L_FF31:
+        JZ     si_atapi
+        XRL    A,#0C3h XOR 0EBh
+        JNZ    si_ata
+si_atapi:
         SETB   dev_flags.4
-L_FF34:
+si_ata:
         LCALL  rom_set_732_bit0
         MOV    R7,#10h
         LCALL  rom_device_type_match
         MOV    A,R7
-        JZ     L_FF50
+        MOV    R7,#0ECh                 ; IDENTIFY DEVICE
+        JZ     si_identify
         ANL    sys_flags,#9Fh
         MOV    R0,#92h
         MOV    A,@R0
         ANL    A,#0FEh
         MOV    @R0,A
-        MOV    R7,#0A1h
-        SJMP   L_FF52
-L_FF50:
-        MOV    R7,#0ECh
-L_FF52:
-        LCALL  sata_identify
-        JNC    L_FF84
+        MOV    R7,#0A1h                 ; IDENTIFY PACKET DEVICE
+si_identify:
+        ACALL  sata_identify
+        JNC    si_identify_failed
         MOV    DPTR,#0604h
         MOVX   A,@DPTR
         ORL    A,#02h
@@ -1444,11 +1374,41 @@ L_FF52:
         LCALL  rom_sata_enable_irqs
         SETB   opt_flags.1
         LJMP   rom_det_state_4
-L_FF84:
+si_identify_failed:
         MOV    v57,#05h
         MOV    R7,#01h
-        LJMP   L_FEDC
-L_FF8F:
+        SJMP   si_reset
+
+; Wait up to 31 s for the drive's signature after COMRESET. Large drives
+; (e.g. 6 TB) take seconds, resetting again too early never lets them finish.
+sata_wait_signature:
+        MOV    v59,#31
+sig_outer:
+        MOV    wait_cnt,#100
+sig_poll:
+        ACALL  sata_sig
+        JNZ    sig_done
+        MOV    R7,#10
+        LCALL  rom_delay_r7
+        DJNZ   wait_cnt,sig_poll
+        DJNZ   v59,sig_outer
+sig_done:
+        RET
+
+; v55, v56 = signature LBA mid/high; A = 0 while there is none (all FFh)
+sata_sig:
+        MOV    DPTR,#X_SATA_SIG
+        MOVX   A,@DPTR
+        MOV    R6,A
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    v55,A
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    v56,A
+        ANL    A,v55
+        ANL    A,R6
+        CPL    A
         RET
 
 ; Hook 13: ROM power_mode_set plus 106h |= 83h for SATA-only standby
