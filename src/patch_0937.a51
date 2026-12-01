@@ -43,7 +43,6 @@ main_loop:
         ACALL  drive_init
         JNB    dev_flags.0,L_F080
         LCALL  rom_pata_any_drive
-        MOV    A,R7
         JNZ    L_F080
         MOV    DPTR,#X_IDLE_LIMIT
         LCALL  rom_ld32_dptr
@@ -62,7 +61,6 @@ L_F080:
         MOVX   @DPTR,A
 L_F092:
         LCALL  rom_pata_any_drive
-        MOV    A,R7
         JZ     L_F09B
         SETB   dev_flags.0
 L_F09B:
@@ -360,7 +358,6 @@ L_F2C9:
 L_F2E1:
         MOV    R7,cur_dev
         LCALL  rom_pata_dev_flag2
-        MOV    A,R7
         JZ     L_F2F7
         CLR    A
         MOV    R5,A
@@ -973,7 +970,6 @@ L_F743:
         MOV    A,DMA_CH
         JZ     L_F759
         LCALL  rom_pata_any_drive
-        MOV    A,R7
         JZ     L_F759
         LCALL  ide_nien_clear
         LCALL  rom_pata_soft_reset
@@ -1825,7 +1821,6 @@ power_mode_set:
         JNB    ACC.3,L_FFB5
         JNB    dev_flags.0,L_FFB5
         LCALL  rom_pata_any_drive
-        MOV    A,R7
         JNZ    L_FFB5
         MOV    DPTR,#0106h
         MOVX   A,@DPTR
@@ -1833,7 +1828,6 @@ power_mode_set:
         SJMP   L_FFC9
 L_FFB5:
         LCALL  rom_pata_any_drive
-        MOV    A,R7
         JZ     L_FFC3
         JNB    sys_flags.0,L_FFC3
         ACALL  chs_set_xfer_modes
@@ -1851,7 +1845,6 @@ L_FFC9:
 L_FFD3:
         CLR    dev_flags.3
         LCALL  rom_pata_any_drive
-        MOV    A,R7
         JZ     L_FFE4
         JNB    sys_flags.0,L_FFE4
         ACALL  chs_set_xfer_modes

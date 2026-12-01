@@ -33,7 +33,6 @@ chs_heads       DATA 7Fh
 chs_bus_init:
         LCALL  rom_pata_bus_init
         LCALL  rom_pata_any_drive
-        MOV    A,R7
         JNZ    chs_bus_found
         JB     dev_flags.0,chs_bus_found      ; a SATA drive is there, don't wait for IDE
         MOV    chs_retry,#60
@@ -262,7 +261,6 @@ chs_pio_forced:
         CJNE   A,#2,chs_iordy_on
 chs_pio2_timing:
         LCALL  rom_pata_any_drive
-        MOV    A,R7
         JZ     chs_pio_ret
         MOV    DPTR,#IDE_TIMING
         MOV    A,#80h
