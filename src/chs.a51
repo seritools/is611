@@ -58,17 +58,6 @@ chs_bus_each:
         CJNE   A,#2,chs_bus_each
         AJMP   chs_set_xfer_modes
 
-; XDATA is not cleared at power on, the mailboxes would hold garbage
-chs_clear_mailboxes:
-        CLR    A
-        MOV    DPTR,#GEOMETRY
-        MOVX   @DPTR,A
-        MOV    DPL,#LOW (GEOMETRY + 16)
-        MOVX   @DPTR,A
-        MOV    DPTR,#PIO_REQUEST
-        MOVX   @DPTR,A
-        RET
-
 ; DPTR = drive table +1, R0 = geometry +1, R6 = 4 for drive chs_dev
 chs_entry_ptrs:
         MOV    DPTR,#DEV_TABLE + 1

@@ -27,12 +27,17 @@ VER_LO  EQU 37h
         DW      0, 0, storage_init, 0, 0, 0, 0, 0
         DW      0, 0, 0, 0, 0, power_mode_set, gpio_led_stub, main_loop
 
-; Hook 15: replaces the whole ROM main loop
+; Hook 15: replaces the whole ROM main loop, never returns
 main_loop:
         POP    PSW
-        LCALL  chs_clear_mailboxes
-        CLR    A
-        MOV    DPTR,#X_GEN1_LATCH0
+        CLR    A                        ; XDATA is not cleared at power on
+        MOV    DPTR,#GEOMETRY
+        MOVX   @DPTR,A
+        MOV    DPL,#LOW (GEOMETRY + 16)
+        MOVX   @DPTR,A
+        MOV    DPL,#LOW PIO_REQUEST
+        MOVX   @DPTR,A
+        MOV    DPL,#LOW X_GEN1_LATCH0
         MOVX   @DPTR,A
         INC    DPTR
         MOVX   @DPTR,A
@@ -41,133 +46,131 @@ main_loop:
         ORL    A,#80h
         MOVX   @DPTR,A
         ACALL  drive_init
-        JNB    dev_flags.0,L_F080
+        JNB    dev_flags.0,main_init_pm
         LCALL  rom_pata_any_drive
-        JNZ    L_F080
+        JNZ    main_init_pm
+        ; SATA only: the idle timer ticks twice as fast
         MOV    DPTR,#X_IDLE_LIMIT
         LCALL  rom_ld32_dptr
         MOV    R0,#01h
         LCALL  rom_c_lshl
         MOV    DPTR,#X_IDLE_LIMIT
         LCALL  rom_c_lstxdata
-L_F080:
+main_init_pm:
         MOV    R7,#08h
         LCALL  power_mode_set
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
-        JNB    ACC.1,L_F092
+        JNB    ACC.1,main_init_pata
         MOV    DPTR,#0402h
         MOV    A,#40h
         MOVX   @DPTR,A
-L_F092:
+main_init_pata:
         LCALL  rom_pata_any_drive
-        JZ     L_F09B
+        JZ     main_init_usb
         SETB   dev_flags.0
-L_F09B:
+main_init_usb:
         MOV    DPTR,#0503h
         MOVX   A,@DPTR
         ANL    A,#7Fh
         MOVX   @DPTR,A
         LCALL  rom_sysctl_set5
-L_F0A9:
-        JNB    usb_evt.1,L_F0B4
+
+main_poll:
+        JNB    usb_evt.1,main_no_reset
         ACALL  usb_bus_reset
-        AJMP   L_F14A
-L_F0B4:
-        JB     usb_evt.3,L_F0BE
-        JNB    usb_evt.5,L_F0F5
-L_F0BE:
-        JNB    usb_evt.3,L_F0CA
+        SJMP   main_state
+main_no_reset:
+        ; suspend: event bit 3 at USB 2, bit 5 at USB 3
+        MOV    A,usb_evt
+        ANL    A,#28h
+        JZ     main_no_suspend
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
-        JNB    ACC.7,L_F0D6
-L_F0CA:
-        JNB    usb_evt.5,L_F0DF
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
-        JNB    ACC.7,L_F0DF
-L_F0D6:
+        MOV    C,usb_evt.5
+        JB     ACC.7,main_suspend_usb3
+        MOV    C,usb_evt.3
+main_suspend_usb3:
+        JNC    main_suspend_done
         ACALL  usb_suspend
         LCALL  rom_usb_resume
         SETB   opt_flags.4
-L_F0DF:
-        CLR    usb_evt.3
-        CLR    usb_evt.5
+main_suspend_done:
+        ANL    usb_evt,#0D7h
         MOV    DPTR,#0418h
         MOVX   A,@DPTR
         ANL    A,#0FBh
         MOVX   @DPTR,A
-        MOV    DPTR,#0518h
+        MOV    DPH,#05h
         MOVX   A,@DPTR
         ANL    A,#0FBh
         MOVX   @DPTR,A
-        SJMP   L_F14A
-L_F0F5:
-        JNB    usb_evt.0,L_F14A
+        SJMP   main_state
+main_no_suspend:
+        JNB    usb_evt.0,main_state
         CLR    usb_evt.0
         MOV    DPTR,#0405h
         MOVX   A,@DPTR
         ANL    A,#0FEh
         MOVX   @DPTR,A
         LCALL  rom_usb_setup_dispatch
-        JNB    dev_flags.0,L_F125
+        ; SET_CONFIGURATION 0 (setup packet at IRAM 81h): the host lets go of
+        ; the device, flush and spin down
+        JNB    dev_flags.0,main_setup_done
         MOV    R0,#81h
         MOV    A,@R0
-        JNZ    L_F125
+        JNZ    main_setup_done
         INC    R0
         MOV    A,@R0
-        CJNE   A,#09h,L_F125
+        CJNE   A,#09h,main_setup_done
         INC    R0
         MOV    A,@R0
-        JNZ    L_F125
+        JNZ    main_setup_done
         MOV    R7,#01h
         ACALL  flush_all_drives
         MOV    R0,#92h
         MOV    A,@R0
         ORL    A,#10h
         MOV    @R0,A
-L_F125:
-        JNB    sys_flags.0,L_F14A
+main_setup_done:
+        JNB    sys_flags.0,main_state
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
-        MOV    R0,#93h                  ; bit 2: connected at USB 3, see usb_suspend
-        JNB    ACC.7,L_F140
+        RLC    A                        ; C = USB 3
+        MOV    R0,#93h
         MOV    A,@R0
-        ORL    A,#04h
+        MOV    ACC.2,C                  ; for usb_suspend
         MOV    @R0,A
-        SJMP   L_F14A
-L_F140:
-        MOV    A,@R0
-        ANL    A,#0FBh
-        MOV    @R0,A
-L_F14A:
+
+; Bulk-only transport state in 179Eh
+main_state:
         MOV    DPTR,#X_CMD_STATE
         MOVX   A,@DPTR
-        DEC    A
-        JNZ    L_F154
-        AJMP   L_F1DC
-L_F154:
-        DEC    A
-        JNZ    L_F15A
-        AJMP   L_F1F9
-L_F15A:
-        DEC    A
-        JNZ    L_F160
-        AJMP   L_F348
-L_F160:
-        ADD    A,#0FEh
-        JNZ    L_F167
-        AJMP   L_F3BC
-L_F167:
-        ADD    A,#05h
-        JZ     L_F16E
-        AJMP   L_F3E7
-L_F16E:
-        JB     usb_evt.4,L_F176
-        AJMP   L_F3E7
-L_F176:
+        CJNE   A,#6,$+3
+        JNC    main_states_4
+        RL     A
+        MOV    DPTR,#main_states
+        JMP    @A+DPTR
+main_states:
+        AJMP   st_idle                  ; 0: wait for a CBW
+        AJMP   st_halted                ; 1: wait until the host clears the halt
+        AJMP   st_data                  ; 2: data phase
+        AJMP   st_csw                   ; 3: send the CSW
+main_states_4:
+        AJMP   main_tail                ; 4 and up: nothing
+        AJMP   st_bad_cbw               ; 5: invalid CBW, wait for reset recovery
+
+st_halted:
+        LCALL  rom_usb_ep_halted
+        MOV    A,R7
+        JNZ    main_states_4
+        MOV    csw_status,A
+        AJMP   st_to_csw
+
+st_idle:
+        JNB    usb_evt.4,main_states_4  ; no CBW yet
         CLR    usb_evt.4
-        JNB    opt_flags.4,L_F190
+        JNB    opt_flags.4,st_idle_dma
         CLR    A
         MOV    DMA_LEN3,A
         MOV    DMA_LEN2,A
@@ -175,168 +178,131 @@ L_F176:
         MOV    DMA_LEN0,#1Fh
         MOV    DMA_CH,#31h
         LCALL  rom_5BED
-        SJMP   L_F198
-L_F190:
-        ORL    DMA_CTRL,#80h
-L_F193:
-        MOV    A,DMA_CTRL
-        JB     ACC.7,L_F193
-L_F198:
+        SJMP   st_idle_check
+st_idle_dma:
+        ACALL  dma_kick
+st_idle_check:
         MOV    A,DMA_STAT
         ANL    A,#0C0h
-        JZ     L_F1BF
+        JZ     st_idle_cbw
         SETB   sys_flags.3
         SETB   hw_flags.5
         ORL    SFR_F1,#01h
         LCALL  rom_csw_ptr
         MOV    A,#08h
         MOVX   @DPTR,A
-        MOV    A,#12h
-        ADD    A,R7
-        LCALL  rom_dptr_r6_a
-        MOVX   A,@DPTR
-        ANL    A,#0FEh
-        MOVX   @DPTR,A
+        ACALL  ep_12_clr0
         MOV    DPTR,#X_CMD_STATE
         MOV    A,#05h
         MOVX   @DPTR,A
-        SJMP   L_F1D6
-L_F1BF:
+        SJMP   st_idle_done
+st_idle_cbw:
         LCALL  chs_cbw
         MOV    A,DMA_STAT
-        JNB    ACC.4,L_F1D6
-        MOV    A,DMA_STAT
-        JB     ACC.5,L_F1D6
+        JNB    ACC.4,st_idle_done
+        JB     ACC.5,st_idle_done
         MOV    DPTR,#0281h
         MOVX   A,@DPTR
-        JNB    ACC.6,L_F1D6
-        ACALL  wake_after_standby
-L_F1D6:
+        JNB    ACC.6,st_idle_done
+        ; first command after the idle spin-down: restart the idle count
+        JNB    dev_flags.6,st_idle_awake
+        CLR    dev_flags.6
+        ACALL  idle_reset
+st_idle_awake:
+        JB     dev_flags.3,st_idle_done
+        MOV    R7,#08h
+        LCALL  power_mode_set
+st_idle_done:
         CLR    opt_flags.4
-        AJMP   L_F3E7
-L_F1DC:
-        LCALL  rom_csw_ptr
-        MOVX   A,@DPTR
-        JNB    ACC.3,L_F1E6
-        AJMP   L_F3E7
-L_F1E6:
-        MOV    A,#63h
-        ADD    A,R7
-        LCALL  rom_dptr_r6_a
-        MOVX   A,@DPTR
-        JNB    ACC.3,L_F1F3
-        AJMP   L_F3E7
-L_F1F3:
-        CLR    A
-        MOV    csw_status,A
-        AJMP   L_F2FC
-L_F1F9:
+        AJMP   main_tail
+
+; IRAM 94h: bit 4 data phase running, bit 0 SATA, bits 1..2 IDE
+st_data:
         MOV    R0,#94h
         MOV    A,@R0
         MOV    R7,A
-        JNB    ACC.4,L_F23A
-        JNB    ACC.0,L_F208
+        JNB    ACC.4,st_data_end
+        JNB    ACC.0,st_data_ide
         LCALL  rom_sata_data_phase
-        SJMP   L_F212
-L_F208:
-        MOV    R0,#94h
-        MOV    A,@R0
+        SJMP   st_data_more
+st_data_ide:
         ANL    A,#06h
-        JZ     L_F212
+        JZ     st_data_more
         LCALL  rom_pata_data_phase
-L_F212:
+st_data_more:
+        ; data-in ended short: halt bulk-in, the CSW follows the host's clear
         MOV    DPTR,#X_CMD_STATE
         MOVX   A,@DPTR
         XRL    A,#03h
-        JZ     L_F21D
-        AJMP   L_F3E7
-L_F21D:
+        JNZ    st_ide_ret
         ACALL  ld32_residue
-        JNZ    L_F229
-        AJMP   L_F3E7
-L_F229:
+        JZ     st_ide_ret
         MOV    A,cbw_flags
-        JB     ACC.7,L_F231
-        AJMP   L_F3E7
-L_F231:
+        JNB    ACC.7,st_ide_ret
         LCALL  rom_h_6B27
         MOV    DPTR,#X_CMD_STATE
-        AJMP   L_F32F
-L_F23A:
-        MOV    R0,#94h
-        MOV    A,@R0
-        JNB    ACC.0,L_F282
+        AJMP   state_1
+st_data_end:
+        JNB    ACC.0,st_ide_end
         MOV    DPTR,#X_SATA_BUSY
         MOVX   A,@DPTR
-        JZ     L_F249
-        AJMP   L_F33B
-L_F249:
-        JB     dev_flags.5,L_F255
-        MOV    DPTR,#9032h
+        JNZ    st_busy
+        JB     dev_flags.5,st_sata_err
+        MOV    DPTR,#9032h              ; D2H status
         MOVX   A,@DPTR
-        JNB    ACC.0,L_F264
-L_F255:
+        JNB    ACC.0,st_sata_ok
+st_sata_err:
         MOV    R7,#01h
         ACALL  sata_comreset
         LCALL  rom_sata_rw_complete
         MOV    R7,#08h
         LCALL  power_mode_set
-        SJMP   L_F273
-L_F264:
+        AJMP   st_to_csw_halt
+st_sata_ok:
         LCALL  rom_residue_zero
         MOV    A,ata_ret                ; 1: CHECK CONDITION, sense from ata_request_sense
         MOV    DPTR,#X_SENSE_CODE
         MOVX   @DPTR,A
-L_F273:
-        LCALL  rom_usb_ep_halted
-        MOV    A,R7
-        MOV    DPTR,#X_CMD_STATE
-        JZ     L_F27F
-        AJMP   L_F32F
-L_F27F:
-        AJMP   L_F335
-L_F282:
+        AJMP   st_to_csw_halt
+st_busy:
+        ACALL  idle_reset
+        AJMP   main_tail
+st_ide_end:
         MOV    DPTR,#8000h
         MOVX   A,@DPTR
-        JNB    ACC.7,L_F289
-        SJMP   L_F301
-L_F289:
+        JB     ACC.7,st_pio
         MOV    DPTR,#8022h
         MOVX   A,@DPTR
-        JNB    ACC.0,L_F293
-        AJMP   L_F3E7
-L_F293:
+        JB     ACC.0,st_ide_ret
         MOV    A,DMA_CH
-        JZ     L_F2C9
+        JZ     st_ide_done
         ACALL  ld32_residue
-        JNZ    L_F2A3
-        AJMP   L_F3E7
-L_F2A3:
+        JZ     st_ide_ret
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
-        JNB    ACC.7,L_F2B1
+        JNB    ACC.7,st_ide_rw
         CLR    A
         MOV    R7,A
         LCALL  rom_pata_rw_cmd
-        SJMP   L_F2B4
-L_F2B1:
+        SJMP   st_ide_next
+st_ide_rw:
         LCALL  chs_rw_dma
-L_F2B4:
+st_ide_next:
         ACALL  xfer_next
-        AJMP   L_F3E7
-L_F2C9:
+st_ide_ret:
+        AJMP   main_tail
+st_ide_done:
         LCALL  rom_ide_wait_args
         LCALL  chs_wait_status
-        MOV    v53,R7
-        MOV    A,v53
-        JNB    ACC.0,L_F2E1
+        MOV    A,R7
+        JNB    ACC.0,st_ide_ok
         ACALL  pata_dma_abort_all
         LCALL  rom_sense_9
-        SJMP   L_F2FC
-L_F2E1:
+        SJMP   st_to_csw
+st_ide_ok:
         MOV    R7,cur_dev
         LCALL  rom_pata_dev_flag2
-        JZ     L_F2F7
+        JZ     st_ide_pt
         CLR    A
         MOV    R5,A
         MOV    R7,cur_dev
@@ -344,28 +310,27 @@ L_F2E1:
         MOV    R5,#01h
         MOV    R7,cur_dev
         LCALL  rom_pata_dev_flags_update_b
-L_F2F7:
-        ; a short IDE pass-through is done before this loop sees it, so the
+st_ide_pt:
+        ; a short IDE pass-through ends before this loop sees it, so the
         ; residue was never reduced and Linux drops the data
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
-        JNB    ACC.7,L_PT_RESIDUE_OK    ; ROM: set for ATA pass-through
+        JNB    ACC.7,st_ide_sense       ; ROM: set for ATA pass-through
         ACALL  residue_sub_xfer
-L_PT_RESIDUE_OK:
+st_ide_sense:
         LCALL  rom_sense_clear
-L_F2FC:
+st_to_csw:
         MOV    DPTR,#X_CMD_STATE
-        SJMP   L_F335
-L_F301:
+        SJMP   state_3
+st_pio:
         MOV    DPTR,#8031h
         MOVX   A,@DPTR
-        JB     ACC.7,L_F30F
+        RLC    A
         MOV    DPTR,#1706h
         MOVX   A,@DPTR
-        JNB    ACC.0,L_F33B
-L_F30F:
-        MOV    DPTR,#1706h
-        MOVX   A,@DPTR
+        JC     st_pio_go
+        JNB    ACC.0,st_busy
+st_pio_go:
         ANL    A,#0FEh
         MOVX   @DPTR,A
         MOV    DPTR,#8000h
@@ -374,193 +339,168 @@ L_F30F:
         MOVX   @DPTR,A
         ACALL  pata_pio_data_phase
         MOV    A,R7
-        JZ     L_F326
-        AJMP   L_F3E7
-L_F326:
+        JNZ    st_ide_ret
+st_to_csw_halt:
         LCALL  rom_usb_ep_halted
         MOV    A,R7
         MOV    DPTR,#X_CMD_STATE
-        JZ     L_F335
-L_F32F:
+        JZ     state_3
+state_1:
         MOV    A,#01h
-        MOVX   @DPTR,A
-        AJMP   L_F3E7
-L_F335:
+        SJMP   state_set
+state_3:
         MOV    A,#03h
+state_set:
         MOVX   @DPTR,A
-        AJMP   L_F3E7
-L_F33B:
-        MOV    DPTR,#X_IDLE_COUNT
-        LCALL  rom_zero3
-        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
-        AJMP   L_F3E7
-L_F348:
+        AJMP   main_tail
+
+; CSW with the sense for the code in 1701h
+st_csw:
         MOV    csw_status,#01h
         MOV    DPTR,#X_SENSE_CODE
         MOVX   A,@DPTR
-        ADD    A,#0FEh
-        JZ     L_F36E
-        DEC    A
-        JZ     L_F376
-        DEC    A
-        JZ     L_F37E
-        DEC    A
-        JZ     L_F386
-        ADD    A,#0FCh
-        JZ     L_F38E
-        ADD    A,#0F7h
-        JZ     L_F396
-        ADD    A,#11h
-        JNZ    L_F39B
-        CLR    A
-        MOV    R3,A
-        MOV    R5,#24h
-        SJMP   L_F372
-L_F36E:
-        CLR    A
-        MOV    R3,A
-        MOV    R5,#20h
-L_F372:
-        MOV    R7,#05h
-        SJMP   L_F3A1
-L_F376:
-        CLR    A
-        MOV    R3,A
-        MOV    R5,#3Ah
-        MOV    R7,#02h
-        SJMP   L_F3A1
-L_F37E:
-        CLR    A
-        MOV    R3,A
-        MOV    R5,#4Bh
-        MOV    R7,#04h
-        SJMP   L_F3A1
-L_F386:
-        CLR    A
-        MOV    R3,A
-        MOV    R5,#12h
-        MOV    R7,#03h
-        SJMP   L_F3A1
-L_F38E:
+        CJNE   A,#12h,st_csw_sense
+        INC    csw_status               ; 2: phase error
+        SJMP   st_csw_send
+st_csw_sense:
+        MOV    R3,#0
+        CJNE   A,#9,st_csw_ascq
         MOV    R3,#03h
-        MOV    R5,#08h
-        MOV    R7,#04h
-        SJMP   L_F3A1
-L_F396:
-        MOV    csw_status,#02h
-        SJMP   L_F3A4
-L_F39B:
+st_csw_ascq:
+        DEC    A
+        CJNE   A,#9,$+3
+        JNC    st_csw_good
+        RL     A
+        MOV    R6,A
+        MOV    DPTR,#sense_table
+        MOVC   A,@A+DPTR
+        JZ     st_csw_good
+        MOV    R7,A
+        MOV    A,R6
+        INC    A
+        MOVC   A,@A+DPTR
+        MOV    R5,A
+        SJMP   st_csw_set
+st_csw_good:
         CLR    A
         MOV    csw_status,A
         MOV    R3,A
         MOV    R5,A
         MOV    R7,A
-L_F3A1:
+st_csw_set:
         LCALL  rom_set_sense
-L_F3A4:
+st_csw_send:
         LCALL  rom_finish_cmd_send_csw
         LCALL  rom_sense_clear
         MOV    DPTR,#X_CMD_STATE
         MOVX   @DPTR,A
         MOV    DPTR,#0512h
-        MOVX   A,@DPTR
-        ANL    A,#0FEh
-        MOVX   @DPTR,A
-        MOV    DPTR,#0412h
-        SJMP   L_F3E3
-L_F3BC:
-        JB     sys_flags.3,L_F3C8
+        ACALL  clr_bit0
+        MOV    DPH,#04h
+        ACALL  clr_bit0
+        SJMP   main_tail
+
+st_bad_cbw:
+        JB     sys_flags.3,st_bad_cbw_wait
         CLR    A
         MOV    DPTR,#X_CMD_STATE
         MOVX   @DPTR,A
-        SJMP   L_F3E7
-L_F3C8:
-        JNB    usb_evt.4,L_F3E7
-        ORL    DMA_CTRL,#80h
-L_F3D0:
-        MOV    A,DMA_CTRL
-        JB     ACC.7,L_F3D0
+        SJMP   main_tail
+st_bad_cbw_wait:
+        JNB    usb_evt.4,main_tail
+        ACALL  dma_kick
         CLR    usb_evt.4
-        MOV    R0,#8Dh
-        MOV    A,@R0
-        MOV    R6,A
-        INC    R0
-        MOV    A,@R0
-        ADD    A,#12h
-        LCALL  rom_dptr_r6_a
-L_F3E3:
-        MOVX   A,@DPTR
-        ANL    A,#0FEh
-        MOVX   @DPTR,A
-L_F3E7:
+        ACALL  ep_12_clr0
+
+main_tail:
         MOV    DPTR,#0523h
         MOVX   A,@DPTR
-        JNB    ACC.4,L_F401
+        JNB    ACC.4,main_idle
         MOVX   A,@DPTR
         ORL    A,#10h
         MOVX   @DPTR,A
-        JNB    dev_flags.6,L_F3FA
+        JNB    dev_flags.6,main_idle
         LCALL  rom_sata_link_reinit
-L_F3FA:
-L_F401:
+main_idle:
+        ; idle spin-down when the idle count reaches the limit
         MOV    DPTR,#X_IDLE_LIMIT
         LCALL  rom_ld32_dptr
         MOV    DPTR,#X_IDLE_COUNT
         LCALL  rom_ld32b_dptr
         CLR    C
         LCALL  rom_c_ulcmp
-        JC     L_F44A
-        JB     dev_flags.6,L_F44A
-        JNB    sys_flags.0,L_F44A
+        JC     main_hotplug
+        JB     dev_flags.6,main_hotplug ; already spun down
+        JNB    sys_flags.0,main_hotplug
         MOV    A,DMA_CH
-        JNZ    L_F440
+        JNZ    main_idle_busy
         MOV    R7,#01h
         ACALL  flush_all_drives
         MOV    A,R7
-        JZ     L_F42C
+        JZ     main_idle_none
         SETB   dev_flags.6
-L_F42C:
+main_idle_none:
         ORL    SFR_F1,#01h
-        MOV    R0,#8Dh
-        MOV    A,@R0
-        MOV    R6,A
-        INC    R0
-        MOV    A,@R0
-        ADD    A,#12h
-        LCALL  rom_dptr_r6_a
-        MOVX   A,@DPTR
-        ANL    A,#0FEh
-        MOVX   @DPTR,A
-        SJMP   L_F44A
-L_F440:
+        ACALL  ep_12_clr0
+        SJMP   main_hotplug
+main_idle_busy:
+        ACALL  idle_reset
+main_hotplug:
+        ; SATA drive plugged or unplugged: reconnect when configured, else
+        ; detect the drives again
+        JNB    dev_flags.0,main_hp_absent
+        ACALL  det_state_xor5
+        JZ     main_hp_absent
+        ACALL  sata_det
+        JNZ    main_again
+        SJMP   main_hp_changed
+main_hp_absent:
+        ACALL  sata_det
+        JZ     main_again
+main_hp_changed:
+        JB     sys_flags.0,main_hp_reconnect
+        ACALL  drive_init
+        SJMP   main_again
+main_hp_reconnect:
+        LCALL  rom_usb_reconnect
+main_again:
+        AJMP   main_poll
+
+; Sense key and ASC for codes 1..9 in 1701h (ASCQ 3 for code 9, else 0)
+sense_table:
+        DB     05h, 24h                 ; 1: invalid field in CDB
+        DB     05h, 20h                 ; 2: invalid command operation code
+        DB     02h, 3Ah                 ; 3: medium not present
+        DB     04h, 4Bh                 ; 4: data phase error
+        DB     03h, 12h                 ; 5: address mark not found
+        DB     0, 0, 0, 0, 0, 0         ; 6..8: good status
+        DB     04h, 08h                 ; 9: LUN communication CRC error
+
+; Restart the idle spin-down count
+idle_reset:
         MOV    DPTR,#X_IDLE_COUNT
         LCALL  rom_zero3
         MOVX   @DPTR,A                  ; 32-bit zero, A = 0
-L_F44A:
-        JNB    dev_flags.0,L_F469
-        ACALL  det_state_xor5
-        JZ     L_F469
-        ACALL  sata_det
-        JZ     L_F45C
-        AJMP   L_F0A9
-L_F45C:
-        JNB    sys_flags.0,L_F463
-        SJMP   L_F476
-L_F463:
-        ACALL  drive_init
-        AJMP   L_F0A9
-L_F469:
-        ACALL  sata_det
-        JNZ    L_F471
-        AJMP   L_F0A9
-L_F471:
-        JNB    sys_flags.0,L_F47C
-L_F476:
-        LCALL  rom_usb_reconnect
-        AJMP   L_F0A9
-L_F47C:
-        ACALL  drive_init
-        AJMP   L_F0A9
+        RET
+
+; Start the USB DMA and wait for it
+dma_kick:
+        ORL    DMA_CTRL,#80h
+dma_kick_wait:
+        MOV    A,DMA_CTRL
+        JB     ACC.7,dma_kick_wait
+        RET
+
+; Clear bit 0 at the endpoint block [8Dh:8Eh] + 12h
+ep_12_clr0:
+        LCALL  rom_ep_base
+        ADD    A,#12h
+        LCALL  rom_dptr_r6_a
+clr_bit0:
+        MOVX   A,@DPTR
+        ANL    A,#0FEh
+        MOVX   @DPTR,A
+        RET
 
 ; Replaces ROM pata_pio_data_phase (hook 12 default): the IDE PIO data phase
 ; stopped (8000h.7). Settle the residue, then start the next block or finish.
@@ -839,9 +779,7 @@ L_F759:
         MOVX   @DPTR,A
         CLR    usb_evt.1
         ANL    sys_flags,#0E0h
-        MOV    DPTR,#X_IDLE_COUNT
-        LCALL  rom_zero3
-        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
+        ACALL  idle_reset
         MOV    DPTR,#0418h
         MOVX   A,@DPTR
         ANL    A,#0FDh
@@ -878,9 +816,7 @@ L_F7A3:
         MOV    A,@R0
         JNB    ACC.0,L_F7D5
         JB     dev_flags.6,L_F7DF
-        MOV    DPTR,#X_IDLE_COUNT
-        LCALL  rom_zero3
-        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
+        ACALL  idle_reset
         MOV    A,usb_evt
         ANL    A,#13h
         JNZ    L_F7DF
@@ -1078,20 +1014,6 @@ L_F9AB:
         SUBB   A,#02h
         JC     L_F970
         MOV    R7,v56
-        RET
-
-; First READ/WRITE after idle spin-down: re-arm the idle timer
-wake_after_standby:
-        JNB    dev_flags.6,L_F9C9
-        CLR    dev_flags.6
-        MOV    DPTR,#X_IDLE_COUNT
-        LCALL  rom_zero3
-        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
-L_F9C9:
-        JB     dev_flags.3,L_F9D3
-        MOV    R7,#08h
-        LCALL  power_mode_set
-L_F9D3:
         RET
 
 ide_nien_clear:
@@ -1387,7 +1309,7 @@ L_FE47:
         MOVX   A,@DPTR
         JNB    ACC.1,L_FE5C
 L_FE4E:
-        LCALL  sata_det
+        ACALL  sata_det
         JZ     L_FE4E
 L_FE53:
         MOV    DPTR,#X_SATA_SIG
@@ -1400,7 +1322,7 @@ L_FE5C:
 L_FE5F:
         MOV    A,v57
         JZ     L_FE73
-        LCALL  sata_det
+        ACALL  sata_det
         JNZ    L_FE73
         DEC    v57
         LCALL  rom_delay_1ms
@@ -1432,7 +1354,7 @@ L_FEA0:
         JC     L_FEAE
         MOV    A,v58
         JNZ    L_FEAE
-        AJMP   L_FF8F
+        LJMP   L_FF8F
 L_FEAE:
         MOV    DPTR,#X_SATA_SIG
         MOVX   A,@DPTR
@@ -1464,7 +1386,7 @@ L_FEDA:
         CLR    A
         MOV    R7,A
 L_FEDC:
-        LCALL  sata_comreset
+        ACALL  sata_comreset
         ACALL  sata_wait_signature
         INC    v57
         SJMP   L_FEA0
@@ -1545,7 +1467,7 @@ L_FF52:
 L_FF84:
         MOV    v57,#05h
         MOV    R7,#01h
-        AJMP   L_FEDC
+        LJMP   L_FEDC
 L_FF8F:
         RET
 
