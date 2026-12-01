@@ -287,10 +287,10 @@ st_ide_end:
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
         JNB    ACC.7,st_ide_rw
-        CLR    A
-        MOV    R7,A
-        LCALL  rom_pata_rw_cmd
-        SJMP   st_ide_next
+        LCALL  pt_next_block            ; ATA pass-through
+        JNC    st_ide_next
+        LCALL  pt_fail
+        SJMP   st_ide_ret
 st_ide_rw:
         LCALL  chs_rw_dma
 st_ide_next:
@@ -929,17 +929,25 @@ prefilter_not16:
 prefilter_sat:
         ACALL  parse_cbw
         LCALL  rom_cmp_cbwlen_zero
-        JNZ    to_handle_cbw            ; with data: the ROM's pass-through
+        MOV    B,A                      ; 0: no data
         LCALL  rom_cur_dev_type
-        CJNE   A,#01h,prefilter_ide
+        CJNE   A,#2,$+3
+        JC     prefilter_not_ide
+        CJNE   A,#4,$+3
+        JC     prefilter_ide            ; 2, 3: IDE master, slave
+prefilter_not_ide:
+        XCH    A,B
+        JNZ    to_handle_cbw            ; with data: the ROM's pass-through
+        XCH    A,B
+        CJNE   A,#01h,prefilter_other
         JB     dev_flags.4,to_handle_cbw ; ATAPI
         AJMP   sat_nondata_sata
 prefilter_ide:
-        CJNE   A,#2,$+3
-        JC     prefilter_other
-        CJNE   A,#4,$+3
-        JNC    prefilter_other
-        LJMP   ide_nondata              ; 2, 3: IDE master, slave
+        MOV    A,B
+        JNZ    prefilter_ide_data
+        LJMP   ide_nondata
+prefilter_ide_data:
+        LJMP   ide_pio_in
 prefilter_other:
         MOV    DPTR,#X_CBW_FLAGS
         MOVX   A,@DPTR

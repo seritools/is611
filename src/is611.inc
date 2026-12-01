@@ -6,7 +6,6 @@ rom_read_reg900_flags    CODE 0016h
 rom_handle_cbw           CODE 0046h
 rom_sata_parse_capacity  CODE 0C0Fh
 rom_pata_rw_lba28        CODE 0E04h
-rom_pata_rw_cmd          CODE 1331h
 rom_pata_data_phase      CODE 182Dh
 rom_sata_data_phase      CODE 1E51h
 rom_usb_setup_dispatch   CODE 4415h
@@ -21,6 +20,7 @@ rom_pata_bus_init        CODE 5986h
 rom_pata_dev_flags_update_b CODE 59DAh
 rom_usb_resume           CODE 5B27h
 rom_5BED                 CODE 5BEDh
+rom_dma_pata_setup       CODE 5F11h     ; USB DMA of R4..R7 bytes, v6A = 80h: drive to host
 rom_sata_build_h2d_fis   CODE 5CEAh
 rom_pata_set_xfer_modes  CODE 5D31h
 rom_device_type_match    CODE 5DBDh
@@ -103,6 +103,8 @@ rom_dev_select_r7        CODE 3BD5h     ; A = [1725h + R7]
 rom_ld32b_residue        CODE 3B1Ch     ; R0..R3 = [17A1h], big endian
 rom_sysctl_set5          CODE 5C9Ah     ; [100h] |= 20h
 rom_h2d_fis_header       CODE 3D69h     ; [9058h] = 27h, [9059h] = 80h, DPTR = 9059h
+rom_pio_flags_clear      CODE 2ABFh     ; [1706h] &= FEh, &= DFh; R4..R7 = CBW length
+rom_cbw_len_r4r7         CODE 2ACAh     ; R4..R7 = CBW length
 rom_ep_base              CODE 2B3Eh     ; R0 = 8Eh, R6 = [8Dh], A = [8Eh]
 rom_residue_zero         CODE 5B1Ch     ; [17A1h] = 0 (32 bit), A = 0
 rom_anl7f_pulse_402      CODE 2AF6h     ; @DPTR &= 7Fh, [402h] = 5 then 0
@@ -168,6 +170,7 @@ v64                      DATA 64h
 v65                      DATA 65h
 v66                      DATA 66h
 v6A                      DATA 6Ah
+v6B                      DATA 6Bh
 
 ; Indirect only: 92h bit 2 4K sector emulation; 93h bit 2 connected at USB 3;
 ; 94h bit 4 data phase running, bit 0 SATA, bits 1..2 IDE.

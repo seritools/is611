@@ -27,6 +27,8 @@
 - **Pass-through without data**: SMART status, power mode check, standby, SET FEATURES and the Host
   Protected Area, including 48-bit commands. Fixes [this smartmontools
   issue](https://www.smartmontools.org/ticket/1487)
+- **Pass-through reads of more than one sector**, for example SMART logs.
+- **Commands the drive rejects return an error** instead of hanging the adapter.
 - **Interface CRC errors report the right transfer length.**
 
 ## Tools
