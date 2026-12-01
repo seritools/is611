@@ -42,8 +42,7 @@ chs_bus_wait:
         MOV    A,R7
         JB     ACC.6,chs_bus_ready      ; DRDY
         MOV    R7,#200
-        MOV    R6,#0
-        LCALL  rom_delay_ms
+        LCALL  rom_delay_r7
         DJNZ   chs_retry,chs_bus_wait
 chs_bus_ready:
         LCALL  rom_pata_bus_init_probe
@@ -538,9 +537,7 @@ ata_sense_store:
         INC    R3
         CJNE   R3,#17,ata_sense_byte
         LCALL  rom_request_sense_send
-        CLR    A
-        MOV    DPTR,#X_SENSE_CODE
-        MOVX   @DPTR,A
+        LCALL  rom_sense_clear
         LCALL  rom_usb_ep_halted
         MOV    A,R7
         MOV    DPTR,#X_CMD_STATE
@@ -567,8 +564,7 @@ ata_sense_map:
 chs_rw_dma:
         MOV    chs_sel,#0
 chs_rw_dma_wait:
-        LCALL  rom_ide_wait_args
-        LCALL  rom_ide_wait_not_busy
+        LCALL  rom_ide_wait
         MOV    A,R7
         JB     ACC.0,chs_rw_dma_err
         JB     ACC.3,chs_rw             ; DRQ

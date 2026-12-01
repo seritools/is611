@@ -68,10 +68,7 @@ L_F09B:
         MOVX   A,@DPTR
         ANL    A,#7Fh
         MOVX   @DPTR,A
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
-        ORL    A,#20h
-        MOVX   @DPTR,A
+        LCALL  rom_sysctl_set5
 L_F0A9:
         JNB    usb_evt.1,L_F0B4
         ACALL  usb_bus_reset
@@ -124,7 +121,7 @@ L_F0F5:
         MOV    A,@R0
         JNZ    L_F125
         MOV    R7,#01h
-        LCALL  flush_all_drives
+        ACALL  flush_all_drives
         MOV    R0,#92h
         MOV    A,@R0
         ORL    A,#10h
@@ -213,7 +210,7 @@ L_F1BF:
         MOV    DPTR,#0281h
         MOVX   A,@DPTR
         JNB    ACC.6,L_F1D6
-        LCALL  wake_after_standby
+        ACALL  wake_after_standby
 L_F1D6:
         CLR    opt_flags.4
         AJMP   L_F3E7
@@ -351,9 +348,7 @@ L_F2C9:
         MOV    A,v53
         JNB    ACC.0,L_F2E1
         LCALL  pata_dma_abort_all
-        MOV    DPTR,#X_SENSE_CODE
-        MOV    A,#09h
-        MOVX   @DPTR,A
+        LCALL  rom_sense_9
         SJMP   L_F2FC
 L_F2E1:
         MOV    R7,cur_dev
@@ -374,9 +369,7 @@ L_F2F7:
         JNB    ACC.7,L_PT_RESIDUE_OK    ; ROM: set for ATA pass-through
         LCALL  residue_sub_xfer
 L_PT_RESIDUE_OK:
-        CLR    A
-        MOV    DPTR,#X_SENSE_CODE
-        MOVX   @DPTR,A
+        LCALL  rom_sense_clear
 L_F2FC:
         MOV    DPTR,#X_CMD_STATE
         SJMP   L_F335
@@ -483,9 +476,7 @@ L_F3A1:
         LCALL  rom_set_sense
 L_F3A4:
         LCALL  rom_finish_cmd_send_csw
-        CLR    A
-        MOV    DPTR,#X_SENSE_CODE
-        MOVX   @DPTR,A
+        LCALL  rom_sense_clear
         MOV    DPTR,#X_CMD_STATE
         MOVX   @DPTR,A
         MOV    DPTR,#0512h
@@ -541,7 +532,7 @@ L_F401:
         MOV    A,DMA_CH
         JNZ    L_F440
         MOV    R7,#01h
-        LCALL  flush_all_drives
+        ACALL  flush_all_drives
         MOV    A,R7
         JZ     L_F42C
         SETB   dev_flags.6
@@ -622,13 +613,7 @@ pata_pio_data_phase:
         MOV    R7,cur_dev
         LCALL  rom_pata_dev_kind
         MOV    R7,v55
-        MOV    A,R7
-        MOV    B,#0Fh
-        MUL    AB
-        ADD    A,#07h
-        MOV    R1,A
-        MOV    A,#17h
-        ADDC   A,B
+        LCALL  rom_dev_entry_r7
         MOV    v5A,#01h
         MOV    v5B,A
         MOV    v5C,R1
@@ -636,8 +621,7 @@ pata_pio_data_phase:
         JB     ACC.7,L_F4DA
         AJMP   L_F5BD
 L_F4DA:
-        LCALL  rom_ide_wait_args
-        LCALL  rom_ide_wait_not_busy
+        LCALL  rom_ide_wait
         MOV    v54,R7
         MOV    A,v54
         JNB    ACC.0,L_F4F4
@@ -784,10 +768,7 @@ L_F5DF:
 L_F5F5:
         LCALL  rom_h_6A81
 L_F5F8:
-        MOV    DPTR,#1706h
-        MOVX   A,@DPTR
-        ORL    A,#20h
-        MOVX   @DPTR,A
+        LCALL  rom_set_1706_bit5
         SJMP   L_F62A
 L_F602:
         LCALL  ld32_residue
@@ -813,8 +794,7 @@ L_F620:
         LCALL  rom_zero3
         MOVX   @DPTR,A                  ; 32-bit zero, A = 0
 L_F62A:
-        LCALL  rom_ide_wait_args
-        LCALL  rom_ide_wait_not_busy
+        LCALL  rom_ide_wait
         MOV    v54,R7
         MOV    A,v54
         JNB    ACC.0,L_F644
@@ -827,25 +807,15 @@ L_F644:
         MOV    A,v54
         JNB    ACC.0,L_F650
 L_F649:
-        MOV    DPTR,#1706h
-        MOVX   A,@DPTR
-        ORL    A,#20h
-        MOVX   @DPTR,A
+        LCALL  rom_set_1706_bit5
 L_F650:
         MOV    DPTR,#1706h
         MOVX   A,@DPTR
         JNB    ACC.5,L_F663
-        MOVX   A,@DPTR
-        ANL    A,#0DFh
-        MOVX   @DPTR,A
-        MOV    DPTR,#X_SENSE_CODE
-        MOV    A,#09h
-        MOVX   @DPTR,A
+        LCALL  rom_clr_bit5_sense_9
         SJMP   L_F668
 L_F663:
-        CLR    A
-        MOV    DPTR,#X_SENSE_CODE
-        MOVX   @DPTR,A
+        LCALL  rom_sense_clear
 L_F668:
         MOV    R7,#00h
         RET
@@ -863,8 +833,7 @@ sata_comreset:
         ORL    A,#01h
         MOVX   @DPTR,A
         MOV    R7,#0Ah
-        MOV    R6,#00h
-        LCALL  rom_delay_ms
+        LCALL  rom_delay_r7
         MOV    DPTR,#0607h
         MOV    A,#80h
         MOVX   @DPTR,A
@@ -888,8 +857,7 @@ L_F6B0:
         MOV    A,#13h
         MOVX   @DPTR,A
         MOV    R7,#1Eh
-        MOV    R6,#00h
-        LJMP   rom_delay_ms
+        LJMP   rom_delay_r7
 
 ; SATA detect, then PATA bus init
 drive_init:
@@ -902,12 +870,7 @@ drive_init:
 ; IDENTIFY (R7=ECh) / IDENTIFY PACKET (A1h), 31 s timeout; R7=AAh ok, 55h timeout
 sata_identify:
         MOV    v5B,R7
-        CLR    A
-        MOV    v62,A
-        MOV    v63,A
-        MOV    v64,A
-        MOV    v65,A
-        MOV    v66,A
+        LCALL  rom_clr_v62_v66
         MOV    R3,A
         MOV    R5,A
         MOV    R7,v5B
@@ -933,9 +896,7 @@ L_F6FF:
         MOV    DPTR,#X_SATA_BUSY
         MOVX   A,@DPTR
         JNB    ACC.0,L_F715
-        MOV    R7,#1
-        MOV    R6,#0
-        LCALL  rom_delay_ms
+        LCALL  rom_delay_1ms
         DJNZ   wait_cnt,L_F6FF
         DJNZ   v5C,L_ID_OUTER
 L_F715:
@@ -1041,30 +1002,14 @@ L_F7D5:
         CLR    A
         MOV    R7,A
 L_F7DC:
-        LCALL  flush_all_drives
+        ACALL  flush_all_drives
 L_F7DF:
         MOV    DPTR,#0421h
-        MOVX   A,@DPTR
-        ANL    A,#7Fh
-        MOVX   @DPTR,A
-        MOV    DPTR,#0402h
-        MOV    A,#05h
-        MOVX   @DPTR,A
-        CLR    A
-        MOVX   @DPTR,A
+        LCALL  rom_anl7f_pulse_402
         MOV    DPTR,#0503h
         MOVX   A,@DPTR
         ANL    A,#0F3h
-        MOVX   @DPTR,A
-        NOP
-        NOP
-        NOP
-        NOP
-        NOP
-        NOP
-        NOP
-        NOP
-        RET
+        LJMP   rom_movx_nop8_ret
 
 ; ATA PASS-THROUGH(12/16) without data on SATA: H2D FIS straight from the
 ; CDB. The ROM's own path sets up a zero-length DMA and hangs.
@@ -1077,12 +1022,7 @@ sat_nondata_sata:
         MOV    R7,#58h
         MOV    R6,#90h
         LCALL  rom_xdata_zero
-        MOV    DPTR,#X_H2D_FIS
-        MOV    A,#27h
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOV    A,#80h
-        MOVX   @DPTR,A
+        LCALL  rom_h2d_fis_header
         INC    DPTR
         MOV    A,cdb2
         JNB    ACC.5,L_FIS_NO_CK        ; CK_COND: return the ATA registers
@@ -1126,10 +1066,7 @@ L_FIS_SEND:
         MOV    R5,#14h
         MOV    R7,#80h
         LCALL  rom_sata_start_cmd
-        MOV    DPTR,#X_CMD_STATE
-        MOV    A,#02h
-        MOVX   @DPTR,A
-        RET
+        LJMP   rom_cmd_state_2
 
 ; Runs before ROM handle_cbw: 4K flag, SAT(12), READ CAPACITY(16)
 cbw_prefilter:
@@ -1173,7 +1110,7 @@ L_F883:
         JNB    dev_flags.4,L_F899
         LJMP   rom_handle_cbw
 L_F899:
-        LJMP   sat_nondata_sata
+        AJMP   sat_nondata_sata
 L_F89C:
         MOV    DPTR,#X_CBW_FLAGS
         MOVX   A,@DPTR
@@ -1209,7 +1146,7 @@ flush_all_drives:
         CLR    A
         MOV    v56,A
         JNB    dev_flags.0,L_F96D
-        ACALL  det_state_xor5
+        LCALL  det_state_xor5
         JZ     L_F96D
         MOV    v56,#01h
         MOV    R7,#01h
@@ -1222,15 +1159,7 @@ L_F96D:
         MOV    v55,A
 L_F970:
         MOV    R7,v55
-        MOV    A,R7
-        MOV    B,#0Fh
-        MUL    AB
-        ADD    A,#07h
-        MOV    DPL,A
-        CLR    A
-        ADDC   A,#17h
-        MOV    DPH,A
-        MOVX   A,@DPTR
+        LCALL  rom_dev_flags_r7
         JNB    ACC.0,L_F9AB
         MOV    v56,#01h
         MOV    A,v55
@@ -1244,13 +1173,7 @@ L_F991:
         MOV    A,v54
         JZ     L_F9AB
         MOV    R7,v55
-        MOV    A,#25h
-        ADD    A,R7
-        MOV    DPL,A
-        CLR    A
-        ADDC   A,#17h
-        MOV    DPH,A
-        MOVX   A,@DPTR
+        LCALL  rom_dev_select_r7
         MOV    R7,A
         MOV    R5,#0E0h
         LCALL  rom_pata_cmd_nodata
@@ -1273,7 +1196,7 @@ wake_after_standby:
 L_F9C9:
         JB     dev_flags.3,L_F9D3
         MOV    R7,#08h
-        ACALL  power_mode_set
+        LCALL  power_mode_set
 L_F9D3:
         RET
 
@@ -1282,9 +1205,7 @@ ide_nien_clear:
         MOVX   A,@DPTR
         ANL    A,#0F7h
         MOVX   @DPTR,A
-        MOV    R7,#01h
-        MOV    R6,#00h
-        LJMP   rom_delay_ms
+        LJMP   rom_delay_1ms
 
 pata_dma_abort_all:
         LCALL  rom_pata_dma_abort
@@ -1458,18 +1379,7 @@ ld32_residue:
         LJMP   rom_ld32_dptr
 
 residue_to_r0r3_sub:
-        MOV    DPTR,#X_RESIDUE
-        MOVX   A,@DPTR
-        MOV    R0,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R1,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R2,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R3,A
+        LCALL  rom_ld32b_residue
 
 sub32_pio:
         CLR    C
@@ -1637,9 +1547,7 @@ L_FE5F:
         ACALL  sata_det
         JNZ    L_FE73
         DEC    v57
-        MOV    R7,#01h
-        MOV    R6,#00h
-        LCALL  rom_delay_ms
+        LCALL  rom_delay_1ms
         SJMP   L_FE5F
 L_FE73:
         MOV    A,v57
@@ -1654,14 +1562,10 @@ L_FE73:
         MOV    @R0,#01h
         INC    num_devices
         MOV    R7,#28h
-        MOV    R6,#00h
-        LCALL  rom_delay_ms
+        LCALL  rom_delay_r7
         SJMP   L_FE97
 L_FE90:
-        MOV    DPTR,#X_DET_STATE
-        MOV    A,#05h
-        MOVX   @DPTR,A
-        RET
+        LJMP   rom_det_state_5
 L_FE97:
         CLR    A
         MOV    v57,A
@@ -1729,8 +1633,7 @@ L_SIG_POLL:
         CPL    A
         JNZ    L_SIG_DONE
         MOV    R7,#10
-        MOV    R6,#0
-        LCALL  rom_delay_ms
+        LCALL  rom_delay_r7
         DJNZ   wait_cnt,L_SIG_POLL
         DJNZ   v59,L_SIG_OUTER
 L_SIG_DONE:
@@ -1756,10 +1659,7 @@ L_FF0E:
 L_FF31:
         SETB   dev_flags.4
 L_FF34:
-        MOV    DPTR,#0732h
-        MOVX   A,@DPTR
-        ORL    A,#01h
-        MOVX   @DPTR,A
+        LCALL  rom_set_732_bit0
         MOV    R7,#10h
         LCALL  rom_device_type_match
         MOV    A,R7
@@ -1783,25 +1683,9 @@ L_FF52:
         MOVX   A,@DPTR
         ORL    A,#02h
         MOVX   @DPTR,A
-        MOV    DPTR,#0713h
-        MOVX   A,@DPTR
-        ANL    A,#0F7h
-        MOVX   @DPTR,A
-        MOVX   A,@DPTR
-        ANL    A,#0BFh
-        MOVX   @DPTR,A
-        MOV    DPTR,#0717h
-        MOVX   A,@DPTR
-        ORL    A,#08h
-        MOVX   @DPTR,A
-        MOVX   A,@DPTR
-        ORL    A,#40h
-        MOVX   @DPTR,A
+        LCALL  rom_sata_enable_irqs
         SETB   opt_flags.1
-        MOV    DPTR,#X_DET_STATE
-        MOV    A,#04h
-        MOVX   @DPTR,A
-        RET
+        LJMP   rom_det_state_4
 L_FF84:
         MOV    v57,#05h
         MOV    R7,#01h
@@ -1854,11 +1738,7 @@ L_FFE4:
         ANL    A,#0EFh
         MOVX   @DPTR,A
 L_FFEB:
-        NOP
-        NOP
-        NOP
-        NOP
-        RET
+        LJMP   rom_nop4_ret
 
 ; Hook 14: swallows every ROM gpio_led_set call
 gpio_led_stub:

@@ -34,7 +34,6 @@ rom_usb_wait_ep_ready    CODE 62FEh
 rom_finish_cmd_send_csw  CODE 63C0h
 rom_wait_dma_done        CODE 641Dh
 rom_pata_dma_mode        CODE 644Ah
-rom_delay_ms             CODE 64CBh
 rom_xdata_zero           CODE 64F4h
 rom_pata_soft_reset      CODE 651Ch
 rom_dma_usb_buffer       CODE 6544h
@@ -85,8 +84,33 @@ rom_pata_set_multiple_all CODE 5D41h    ; pata_set_xfer_modes after the timing s
 rom_pata_dma_off         CODE 668Bh     ; pata_dma_abort tail: 8028h.0 = 0
 rom_ide_select_device    CODE 67EAh
 
+; Fragments of ROM functions that end in RET, called for their few
+; instructions (the comment is the whole fragment)
+rom_delay_r7             CODE 4FD2h     ; R6 = 0, delay_ms
+rom_delay_1ms            CODE 5332h     ; R7 = 1, R6 = 0, delay_ms
+rom_ide_wait             CODE 5DB6h     ; ide_wait_args, ide_wait_not_busy
+rom_sense_9              CODE 1CB0h     ; [1701h] = 9
+rom_clr_bit5_sense_9     CODE 1CACh     ; @DPTR &= DFh, [1701h] = 9
+rom_sense_clear          CODE 1CB7h     ; A = 0, [1701h] = 0
+rom_set_1706_bit5        CODE 41EEh     ; [1706h] |= 20h
+rom_det_state_4          CODE 2791h     ; [179Dh] = 4
+rom_det_state_5          CODE 26EAh     ; [179Dh] = 5
+rom_cmd_state_2          CODE 2A13h     ; [179Eh] = 2
+rom_movx_nop8_ret        CODE 4AC6h     ; MOVX @DPTR,A, 8 NOPs
+rom_nop4_ret             CODE 4ACBh     ; 4 NOPs
+rom_sata_enable_irqs     CODE 2814h     ; 713h &= F7h, &= BFh; 717h |= 08h, |= 40h
+rom_set_732_bit0         CODE 28CBh     ; [732h] |= 1
+rom_clr_v62_v66          CODE 2808h     ; A = 0, v62..v66 = 0
+rom_dev_flags_r7         CODE 3B8Dh     ; A = [1707h + 15 * R7] (R7 <= 1)
+rom_dev_select_r7        CODE 3BD5h     ; A = [1725h + R7]
+rom_dev_entry_r7         CODE 3B7Eh     ; R1:A = 1707h + 15 * R7
+rom_ld32b_residue        CODE 3B1Ch     ; R0..R3 = [17A1h], big endian
+rom_sysctl_set5          CODE 5C9Ah     ; [100h] |= 20h
+rom_h2d_fis_header       CODE 3D69h     ; [9058h] = 27h, [9059h] = 80h, DPTR = 9059h
+rom_anl7f_pulse_402      CODE 2AF6h     ; @DPTR &= 7Fh, [402h] = 5 then 0
+
 ; IRAM
-usb_evt                  DATA 20h
+usb_evt                 DATA 20h
 sys_flags                DATA 21h
 dev_flags                DATA 22h
 hw_flags                 DATA 23h
