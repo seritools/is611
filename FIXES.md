@@ -20,6 +20,9 @@
   such as HGST HUS726060ALA640 6 TB, that never appeared, as the adapter was resetting too early.
 - **ATA pass-through without data no longer hangs the adapter.** For example, the SMART status query
   Linux sends at plug-in left the drive inaccessible. `smartctl -H` now reports the health status.
+- **Drive errors no longer slow the link down.** A command the drive rejected, such as an
+  unsupported SMART log, dropped the link to 1.5 Gb/s until power-off. Now only interface errors do,
+  and a rejected command without data no longer hangs.
 
 ## IDE
 

@@ -253,10 +253,12 @@ st_data_end:
         MOV    DPTR,#X_SATA_BUSY
         MOVX   A,@DPTR
         JNZ    st_busy
-        JB     dev_flags.5,st_sata_err
         MOV    DPTR,#9032h              ; D2H status
         MOVX   A,@DPTR
-        JNB    ACC.0,st_sata_ok
+        JNB    ACC.0,st_sata_no_err
+        AJMP   st_sata_ata_err
+st_sata_no_err:
+        JNB    dev_flags.5,st_sata_ok
 st_sata_err:
         MOV    R7,#01h
         ACALL  sata_comreset
@@ -677,6 +679,45 @@ ld24_be_byte:
         DEC    DPL
         DJNZ   R2,ld24_be_byte
         RET
+
+; the drive rejected or failed the command: only an interface CRC error is
+; the link's fault, anything else would drop the link to Gen1 for good
+st_sata_ata_err:
+        JB     dev_flags.4,st_sata_err_far ; ATAPI: error is the sense key
+        INC    DPTR
+        MOVX   A,@DPTR                  ; D2H error
+        JNB    ACC.7,st_sata_drive_err
+st_sata_err_far:
+        AJMP   st_sata_err              ; ICRC
+st_sata_drive_err:
+        ; rw_complete halts bulk-in, which without a data stage leaves the
+        ; host waiting for a CSW
+        LCALL  rom_cmp_cbwlen_zero
+        JNZ    st_sata_drive_data
+        LCALL  rom_residue_zero
+        SJMP   st_sata_drive_sense
+st_sata_drive_data:
+        LCALL  rom_sata_rw_complete
+st_sata_drive_sense:
+        MOV    R7,#05h                 ; MEDIUM ERROR, see st_ide_done
+        MOV    A,cdb0
+        CJNE   A,#85h,st_sata_ata_12
+        SJMP   st_sata_ata_pt
+st_sata_ata_12:
+        CJNE   A,#0A1h,st_sata_ata_set
+st_sata_ata_pt:
+        MOV    A,cdb1
+        ANL    A,#01h                   ; extend
+        RR     A
+        INC    A
+        MOV    ata_ret,A                ; registers from ata_request_sense
+        MOV    R7,A
+st_sata_ata_set:
+        MOV    A,R7
+        ANL    A,#7Fh
+        MOV    DPTR,#X_SENSE_CODE
+        MOVX   @DPTR,A
+        AJMP   st_to_csw_halt
 
 ; COMRESET; R7!=0 (or 1737h.0 already set) forces SATA Gen1 until power off
 sata_comreset:
@@ -1369,7 +1410,7 @@ si_try:
         JC     si_reset
         INC    R7
 si_reset:
-        ACALL  sata_comreset
+        LCALL  sata_comreset
         LCALL  sata_wait_signature
         INC    v57
         SJMP   si_retry
