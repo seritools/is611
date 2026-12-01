@@ -129,6 +129,17 @@ chs_bus_status:
         MOV    A,R7
         RET
 
+; C = 1: IDE drive A (0: master, 1: slave) is ATAPI
+ide_atapi:
+        MOV    B,#15
+        MUL    AB
+        ADD    A,#LOW DEV_TABLE
+        MOV    DPL,A
+        MOV    DPH,#HIGH DEV_TABLE
+        MOVX   A,@DPTR
+        MOV    C,ACC.4
+        RET
+
 ; DPTR = drive table +1, R0 = geometry +1, R6 = 4 for drive chs_dev
 chs_entry_ptrs:
         MOV    DPTR,#DEV_TABLE + 1
@@ -407,6 +418,8 @@ chs_cbw_ide:
         JNC    chs_cbw_done
         MOV    R6,A
         MOV    chs_dev,A
+        ACALL  ide_atapi
+        JC     chs_cbw_done             ; A1h is BLANK there, the ROM sends it all
         ACALL  chs_sat_filter
         MOV    R6,chs_dev
         ACALL  chs_load_mailbox

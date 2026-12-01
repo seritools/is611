@@ -222,7 +222,7 @@ st_idle_done:
         CLR    opt_flags.4
         AJMP   main_tail
 
-; IRAM 94h: bit 4 data phase running, bit 0 SATA, bits 1..2 IDE
+; IRAM 94h: bit 4 ATAPI, bit 0 SATA, bits 1..2 IDE
 st_data:
         MOV    R0,#94h
         MOV    A,@R0
@@ -1006,6 +1006,11 @@ prefilter_not_ide:
         JB     dev_flags.4,to_handle_cbw ; ATAPI
         AJMP   sat_nondata_sata
 prefilter_ide:
+        PUSH   B
+        ADD    A,#0FEh
+        LCALL  ide_atapi
+        POP    B
+        JC     to_handle_cbw
         MOV    A,B
         JNZ    prefilter_ide_data
         LJMP   ide_nondata

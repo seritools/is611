@@ -39,6 +39,11 @@
   Linux used to retry until it timed out, and `probe` took minutes.
 - **Interface CRC errors report the right transfer length.**
 
+## Known limitations
+
+- **`is611` doesn't work with an optical drive attached.** Connect a hard disk to flash or configure
+  the adapter. The stock firmware behaves the same.
+
 ## Tools
 
 - **One program, `is611`, for Windows and Linux**, with flashing built in. On Linux a udev rule
