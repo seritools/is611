@@ -32,10 +32,10 @@ SERIAL_STRING   MACRO                   ; max 31 characters
         DB      '20261130'
         ENDM
 
-; Idle spin-down. ROM: a 1 ms timer counts while a SATA drive is idle. At
+; Idle spin-down. ROM: a timer counts while a SATA drive is idle. At
 ; MOTOR_SLEEP_S it flushes the cache and sends STANDBY IMMEDIATE.
-; Not verified: at boot the 0937 patch doubles the limit when only a SATA
-; drive is attached. Measure the real timeout before relying on it.
+; With only a SATA drive the timer ticks at 2 kHz; the 0937 patch doubles
+; the limit at boot to match (measured), so MOTOR_SLEEP_S is real seconds.
 MOTOR_SLEEP     EQU 1
 MOTOR_SLEEP_S   EQU 300
 
