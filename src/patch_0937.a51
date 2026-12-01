@@ -681,7 +681,8 @@ pio_done:
         RET
 
 ; Wait for the drive, C = ERR. On an interface CRC error (84h) the ROM
-; updates the drive's transfer flags.
+; updates the drive's transfer flags; it uses v56..v5B as scratch, so the
+; counts are read again.
 pio_status:
         LCALL  rom_ide_wait
         MOV    A,R7
@@ -692,6 +693,7 @@ pio_status:
         MOV    R5,#01h
         MOV    R7,cur_dev
         LCALL  rom_pata_dev_flags_update_a
+        ACALL  pio_counts
 pio_status_err:
         SETB   C
 pio_status_ret:
@@ -1383,7 +1385,7 @@ L_FE36:
         JZ     L_FE97
         ADD    A,#02h
         JZ     L_FE47
-        LJMP   L_FF8F
+        AJMP   L_FF8F
 L_FE47:
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR

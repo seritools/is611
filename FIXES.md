@@ -24,6 +24,7 @@
 ## IDE
 
 - **Pass-through IDENTIFY and SMART data reach Linux.** Linux used to drop the data.
+- **Interface CRC errors report the right transfer length.**
 
 ## Tools
 
