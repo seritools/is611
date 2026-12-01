@@ -960,49 +960,42 @@ csw_next_set:
         MOVX   @DPTR,A
         RET
 
-; Flush SATA and both PATA drives, R7=1 also STANDBY IMMEDIATE; R7 = any drive
+; Flush the SATA and both IDE drives; R7 = 1: also STANDBY IMMEDIATE.
+; R7 = 1 if there was any drive
 flush_all_drives:
         MOV    v54,R7
-        CLR    A
-        MOV    v56,A
-        JNB    dev_flags.0,L_F96D
+        MOV    v56,#0
+        JNB    dev_flags.0,flush_ide
         ACALL  det_state_xor5
-        JZ     L_F96D
+        JZ     flush_ide
         MOV    v56,#01h
         MOV    R7,#01h
         LCALL  rom_flush_cache
         MOV    A,v54
-        JZ     L_F96D
-        LCALL  rom_h_6B3A
-L_F96D:
-        CLR    A
-        MOV    v55,A
-L_F970:
+        JZ     flush_ide
+        LCALL  rom_h_6B3A               ; SATA STANDBY IMMEDIATE
+flush_ide:
+        MOV    v55,#0
+flush_ide_drive:
         MOV    R7,v55
         LCALL  rom_dev_flags_r7
-        JNB    ACC.0,L_F9AB
+        JNB    ACC.0,flush_ide_next
         MOV    v56,#01h
         MOV    A,v55
-        JNZ    L_F98F
-        MOV    R7,#02h
-        SJMP   L_F991
-L_F98F:
-        MOV    R7,#03h
-L_F991:
+        ADD    A,#02h
+        MOV    R7,A                     ; 2: master, 3: slave
         LCALL  rom_flush_cache
         MOV    A,v54
-        JZ     L_F9AB
+        JZ     flush_ide_next
         MOV    R7,v55
         LCALL  rom_dev_select_r7
         MOV    R7,A
-        MOV    R5,#0E0h
+        MOV    R5,#0E0h                 ; STANDBY IMMEDIATE
         LCALL  rom_pata_cmd_nodata
-L_F9AB:
+flush_ide_next:
         INC    v55
         MOV    A,v55
-        CLR    C
-        SUBB   A,#02h
-        JC     L_F970
+        CJNE   A,#2,flush_ide_drive
         MOV    R7,v56
         RET
 
