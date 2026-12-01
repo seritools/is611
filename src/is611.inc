@@ -73,6 +73,18 @@ rom_ld32_dptr            CODE 2B23h
 rom_st32_residue         CODE 2B45h
 rom_ide_wait_args        CODE 3707h
 rom_ld32b_dptr           CODE 3B1Fh
+; ROM entry points used by the CHS code (some are tails of larger functions)
+rom_pata_rw_store_len    CODE 0F7Bh     ; pata_rw_lba28: store length v63..v6A, set DMA count
+rom_pata_rw_set_count    CODE 0FAFh     ; pata_rw_lba28: DMA count R4..R7, direction
+rom_pata_set_xfer_mode   CODE 1FCCh
+rom_ld32_dptr_a          CODE 2A58h     ; R4..R6,A = BE32 at @DPTR
+rom_pata_identify_cmd    CODE 4E66h
+rom_pata_bus_init_probe  CODE 59A9h     ; pata_bus_init from the bus probe on
+rom_pata_issue_taskfile  CODE 5B75h
+rom_pata_set_multiple_all CODE 5D41h    ; pata_set_xfer_modes after the timing setup
+rom_pata_dma_off         CODE 668Bh     ; pata_dma_abort tail: 8028h.0 = 0
+rom_ide_select_device    CODE 67EAh
+
 ; IRAM
 usb_evt                  DATA 20h
 sys_flags                DATA 21h
@@ -102,6 +114,7 @@ cbw_tag2                 DATA 4Ah
 cbw_tag3                 DATA 4Bh
 csw_status               DATA 4Ch
 num_devices              DATA 4Eh
+dev_type0                DATA 4Fh
 
 ; IRAM scratch (Keil overlay locals and CBW copies)
 v2D                      DATA 2Dh
@@ -119,11 +132,13 @@ v5A                      DATA 5Ah
 v5B                      DATA 5Bh
 v5C                      DATA 5Ch
 v5D                      DATA 5Dh
+v5F                      DATA 5Fh
 v62                      DATA 62h
 v63                      DATA 63h
 v64                      DATA 64h
 v65                      DATA 65h
 v66                      DATA 66h
+v6A                      DATA 6Ah
 
 ; IS611 SFRs (DMA engine; names are guesses)
 SFR_F1                   DATA 0F1h

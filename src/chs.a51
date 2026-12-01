@@ -1,0 +1,638 @@
+; CHS support for pre-LBA IDE drives, ported from is611_chs_0923.bin (V1.0).
+; Included by patch_0937.a51. The host tool is611 talks to it through
+; the XDATA mailboxes below (written with vendor command FC 01, sub 01).
+;
+; Per drive n (0 master, 1 slave) IRAM 08h+16n holds the geometry in use:
+; +0 sectors per track (0 = drive uses LBA), +1 heads, +2..+4 last sector BE24.
+; These are register banks 1 and 3, which neither the ROM nor 0937 use.
+
+GEOMETRY        EQU 1760h       ; +16n: C5h, spt, heads, last sector BE24
+PIO_REQUEST     EQU 1780h       ; bit 7: use mode in bits 0..2, bit 6: apply now
+DEV_TABLE       EQU 1707h       ; ROM drive table, 15 bytes per drive
+DEV_SELECT      EQU 1725h       ; ROM device register value per drive, bit 6 = LBA
+TASKFILE        EQU 1727h       ; ROM taskfile copy 1727h..172Dh for rom_pata_issue_taskfile
+IDE_CONTROL     EQU 8000h       ; bit 4: wait for IORDY
+IDE_TIMING      EQU 800Ch       ; PIO timing: select at 800Ch, value at 800Dh
+
+chs_geo0        DATA 08h
+chs_geo1        DATA 18h
+chs_sel         DATA 78h        ; device register value / retry counter
+chs_dev         DATA 79h        ; drive index of the current command
+chs_retry       DATA 7Ah
+chs_more        DATA 7Bh        ; READ MULTIPLE commands still to issue
+chs_block       DATA 7Ch        ; sectors per READ MULTIPLE block
+chs_err         DATA 7Dh        ; error seen while waiting, ORed into the status
+chs_spt         DATA 7Eh        ; geometry of the current command, 0 = LBA
+chs_heads       DATA 7Fh
+
+;------------------------------------------------------------------------------
+; Bus init: wait for slow drives, read their geometry
+;------------------------------------------------------------------------------
+
+; Replaces rom_pata_bus_init. Old drives need several seconds after power up.
+chs_bus_init:
+        LCALL  rom_pata_bus_init
+        LCALL  rom_pata_any_drive
+        MOV    A,R7
+        JNZ    chs_bus_found
+        MOV    A,dev_flags
+        JB     ACC.0,chs_bus_found      ; a SATA drive is there, don't wait for IDE
+        MOV    chs_retry,#60
+chs_bus_wait:
+        MOV    R7,#0A0h
+        LCALL  rom_ide_select_device
+        MOV    A,R7
+        JB     ACC.6,chs_bus_ready      ; DRDY
+        MOV    R7,#200
+        MOV    R6,#0
+        LCALL  rom_delay_ms
+        DJNZ   chs_retry,chs_bus_wait
+chs_bus_ready:
+        LCALL  rom_pata_bus_init_probe
+chs_bus_found:
+        CLR    A
+        MOV    R7,A
+        LCALL  rom_pata_set_xfer_mode
+        MOV    chs_dev,#0
+chs_bus_each:
+        LCALL  chs_drive_setup
+        INC    chs_dev
+        MOV    A,chs_dev
+        CJNE   A,#2,chs_bus_each
+        LJMP   chs_set_xfer_modes
+
+; XDATA is not cleared at power on, the mailboxes would hold garbage
+chs_clear_mailboxes:
+        CLR    A
+        MOV    DPTR,#GEOMETRY
+        MOVX   @DPTR,A
+        MOV    DPL,#LOW (GEOMETRY + 16)
+        MOVX   @DPTR,A
+        MOV    DPTR,#PIO_REQUEST
+        MOVX   @DPTR,A
+        RET
+
+; DPTR = drive table +1, R0 = geometry +1, R6 = 4 for drive chs_dev
+chs_entry_ptrs:
+        MOV    DPTR,#DEV_TABLE + 1
+        MOV    R0,#chs_geo0 + 1
+        MOV    A,chs_dev
+        JZ     chs_entry_ptrs_n
+        MOV    DPL,#LOW (DEV_TABLE + 15 + 1)
+        MOV    R0,#chs_geo1 + 1
+chs_entry_ptrs_n:
+        MOV    R6,#4
+chs_ret:
+        RET
+
+; IDENTIFY drive chs_dev. Without LBA: INITIALIZE DEVICE PARAMETERS with its
+; default geometry, keep that geometry, and switch the drive to CHS addressing.
+chs_drive_setup:
+        LCALL  chs_entry_ptrs
+        DEC    R0
+        MOV    @R0,#0
+        DEC    DPL
+        MOVX   A,@DPTR
+        JNB    ACC.7,chs_ret        ; not present
+        JB     ACC.4,chs_ret        ; ATAPI
+        MOV    A,chs_dev
+        ADD    A,#LOW DEV_SELECT
+        MOV    DPL,A
+        MOV    DPH,#HIGH DEV_SELECT
+        MOVX   A,@DPTR
+        MOV    chs_sel,A
+        MOV    R7,A
+        LCALL  rom_ide_select_device
+        ; the ROM's IDENTIFY parser overwrites table +1..+4, keep the ones set at probe
+        LCALL  chs_entry_ptrs
+chs_drive_save:
+        MOVX   A,@DPTR
+        MOV    @R0,A
+        INC    DPTR
+        INC    R0
+        DJNZ   R6,chs_drive_save
+        MOV    R7,chs_sel
+        MOV    R5,#0ECh
+        LCALL  rom_pata_identify_cmd
+        LCALL  chs_entry_ptrs
+chs_drive_restore:
+        MOV    A,@R0
+        MOVX   @DPTR,A
+        INC    DPTR
+        INC    R0
+        DJNZ   R6,chs_drive_restore
+        MOV    A,R7
+        JB     ACC.0,chs_drive_ret
+        MOV    DPTR,#X_BUF + 2 * 3      ; IDENTIFY word 3: heads
+        MOVX   A,@DPTR
+        JZ     chs_drive_ret
+        LCALL  chs_init_params
+        MOV    DPTR,#X_BUF + 2 * 49 + 1 ; word 49 bit 9: LBA
+        MOVX   A,@DPTR
+        JB     ACC.1,chs_drive_ret
+        MOV    DPTR,#X_BUF + 2 * 6      ; word 6: sectors per track
+        MOVX   A,@DPTR
+        JZ     chs_drive_ret
+        MOV    R6,A
+        MOV    DPTR,#X_BUF + 2 * 3
+        MOVX   A,@DPTR
+        MOV    B,A
+        MOV    A,chs_dev
+        SWAP   A
+        ADD    A,#chs_geo0
+        MOV    R0,A
+        MOV    A,R6
+        MOV    @R0,A
+        INC    R0
+        MOV    @R0,B
+        MUL    AB
+        MOV    R7,A
+        MOV    R6,B
+        MOV    DPTR,#X_BUF + 2 * 1      ; word 1: cylinders
+        MOVX   A,@DPTR
+        MOV    R5,A
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    R4,A
+        ; last sector = cylinders * (heads * spt) - 1
+        MOV    A,#0FFh
+        MOV    R1,A
+        MOV    R2,A
+        MOV    R3,A
+chs_drive_mul:
+        MOV    A,R3
+        ADD    A,R5
+        MOV    R3,A
+        MOV    A,R2
+        ADDC   A,R4
+        MOV    R2,A
+        CLR    A
+        ADDC   A,R1
+        MOV    R1,A
+        MOV    A,R7
+        JNZ    chs_drive_mul_lo
+        DEC    R6
+chs_drive_mul_lo:
+        DEC    R7
+        MOV    A,R6
+        ORL    A,R7
+        JNZ    chs_drive_mul
+        INC    R0
+        MOV    A,R1
+        MOV    @R0,A
+        INC    R0
+        MOV    A,R2
+        MOV    @R0,A
+        INC    R0
+        MOV    A,R3
+        MOV    @R0,A
+        MOV    A,chs_dev
+        ADD    A,#LOW DEV_SELECT
+        MOV    DPL,A
+        MOV    DPH,#HIGH DEV_SELECT
+        MOV    A,chs_dev
+        SWAP   A
+        ORL    A,#0A0h                  ; CHS addressing
+        MOVX   @DPTR,A
+chs_drive_ret:
+        RET
+
+; INITIALIZE DEVICE PARAMETERS (91h), A = heads, spt from IDENTIFY word 6
+chs_init_params:
+        DEC    A
+        MOV    R7,A
+        MOV    A,chs_sel
+        ANL    A,#0B0h
+        ORL    A,R7
+        MOV    DPTR,#TASKFILE + 6       ; device/head
+        MOVX   @DPTR,A
+        MOV    DPTR,#TASKFILE           ; command
+        MOV    A,#91h
+        MOVX   @DPTR,A
+        MOV    DPTR,#X_BUF + 2 * 6
+        MOVX   A,@DPTR
+        MOV    DPTR,#TASKFILE + 2       ; count
+        MOVX   @DPTR,A
+        MOV    R7,#0C4h
+        LJMP   rom_pata_issue_taskfile
+
+; Geometry set by the host tool for drive R6 replaces the IDENTIFY one
+chs_load_mailbox:
+        MOV    A,R6
+        SWAP   A
+        MOV    R0,A
+        ADD    A,#LOW GEOMETRY
+        MOV    DPL,A
+        MOV    DPH,#HIGH GEOMETRY
+        MOVX   A,@DPTR
+        CJNE   A,#0C5h,chs_load_ret
+        MOV    A,R0
+        ADD    A,#chs_geo0
+        MOV    R0,A
+        MOV    R7,#5
+chs_load_copy:
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    @R0,A
+        INC    R0
+        DJNZ   R7,chs_load_copy
+chs_load_ret:
+        RET
+
+;------------------------------------------------------------------------------
+; Transfer mode
+;------------------------------------------------------------------------------
+
+; Replaces rom_pata_set_xfer_modes: then apply the PIO mode the host asked
+; for, PIO 0 for CHS drives, or fix the ROM's PIO 2 timing
+chs_set_xfer_modes:
+        LCALL  rom_pata_set_xfer_modes
+chs_apply_pio:
+        MOV    DPTR,#PIO_REQUEST
+        MOVX   A,@DPTR
+        JB     ACC.7,chs_pio_forced
+        MOV    A,chs_geo0
+        ORL    A,chs_geo1
+        JZ     chs_pio_auto
+        CLR    A
+chs_pio_forced:
+        ANL    A,#07h
+        MOV    R7,A
+        LCALL  rom_pata_set_xfer_mode
+        MOV    A,v5F                    ; PIO mode the ROM programmed
+        CJNE   A,#2,chs_iordy_on
+chs_pio2_timing:
+        LCALL  rom_pata_any_drive
+        MOV    A,R7
+        JZ     chs_pio_ret
+        MOV    DPTR,#IDE_TIMING
+        MOV    A,#80h
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOV    A,#06h
+        MOVX   @DPTR,A
+        DEC    DPL
+        MOV    A,#40h
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOV    A,#05h
+        MOVX   @DPTR,A
+        DEC    DPL
+        MOV    A,#20h
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOV    A,#01h
+        MOVX   @DPTR,A
+        SJMP   chs_iordy_on
+chs_pio_auto:
+        MOV    DPTR,#IDE_CONTROL
+        MOVX   A,@DPTR
+        JNB    ACC.4,chs_pio2_timing
+chs_pio_ret:
+        RET
+chs_iordy_on:
+        MOV    DPTR,#IDE_CONTROL
+        MOVX   A,@DPTR
+        ORL    A,#10h
+        MOVX   @DPTR,A
+        RET
+
+; PIO_REQUEST bit 6: reprogram the transfer mode now
+chs_apply_request:
+        MOV    R7,#4
+        LCALL  rom_pata_set_xfer_mode
+        LCALL  rom_pata_set_multiple_all
+        SJMP   chs_apply_pio
+
+;------------------------------------------------------------------------------
+; Commands
+;------------------------------------------------------------------------------
+
+; Runs before cbw_prefilter. For an IDE drive: filter ATA pass-through, use
+; the CHS geometry for the capacity, and turn READ(10)/WRITE(10) LBAs into
+; head, cylinder, sector in CDB bytes 2..5 (byte 6 = sector marks it as CHS).
+chs_cbw:
+        MOV    DPTR,#PIO_REQUEST
+        MOVX   A,@DPTR
+        JNB    ACC.6,chs_cbw_mode_done
+        ANL    A,#0BFh
+        MOVX   @DPTR,A
+        LCALL  chs_apply_request
+chs_cbw_mode_done:
+        MOV    DPTR,#DEV_TABLE
+        MOVX   A,@DPTR
+        MOV    R7,A
+        MOV    DPTR,#DEV_TABLE + 15
+        MOVX   A,@DPTR
+        ORL    A,R7
+        JNB    ACC.7,chs_cbw_nodrive
+        ANL    opt_flags,#7Fh
+chs_cbw_nodrive:
+        MOV    chs_spt,#0
+        MOV    DPTR,#X_CBW_LUN
+        MOVX   A,@DPTR
+        ANL    A,#03h
+        ADD    A,#dev_type0
+        MOV    R0,A
+        MOV    A,@R0
+        CLR    C
+        SUBB   A,#2                     ; 2 = IDE master, 3 = IDE slave
+        JC     chs_cbw_done
+        CJNE   A,#2,chs_cbw_ide
+chs_cbw_ide:
+        JNC    chs_cbw_done
+        MOV    R6,A
+        MOV    chs_dev,A
+        LCALL  chs_sat_filter
+        MOV    R6,chs_dev
+        LCALL  chs_load_mailbox
+        MOV    A,R6
+        SWAP   A
+        ADD    A,#chs_geo0
+        MOV    R0,A
+        MOV    A,@R0
+        JZ     chs_cbw_done
+        MOV    chs_spt,A
+        INC    R0
+        MOV    chs_heads,@R0
+        ; drive table +5..+8: capacity the ROM reports
+        MOV    A,R6
+        MOV    B,#15
+        MUL    AB
+        ADD    A,#LOW (DEV_TABLE + 5)
+        MOV    DPL,A
+        MOV    DPH,#HIGH DEV_TABLE
+        CLR    A
+        MOVX   @DPTR,A
+        INC    DPTR
+        INC    R0
+        MOV    A,@R0
+        MOVX   @DPTR,A
+        INC    DPTR
+        INC    R0
+        MOV    A,@R0
+        MOVX   @DPTR,A
+        INC    DPTR
+        INC    R0
+        MOV    A,@R0
+        MOVX   @DPTR,A
+        MOV    DPTR,#X_CBW_CDB
+        MOVX   A,@DPTR
+        ANL    A,#0FDh
+        CJNE   A,#28h,chs_cbw_done
+        MOV    DPTR,#X_CBW_CDB + 6
+        MOVX   A,@DPTR
+        JNZ    chs_cbw_done             ; already CHS
+        MOV    DPTR,#X_CBW_CDB + 3
+        MOVX   A,@DPTR
+        MOV    R2,A
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    R3,A
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    R4,A
+        MOV    R5,chs_spt
+        LCALL  chs_div24
+        INC    A
+        MOV    R6,A                     ; sector
+        MOV    R5,chs_heads
+        LCALL  chs_div24                ; A = head, R3:R4 = cylinder
+        MOV    DPTR,#X_CBW_CDB + 2
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOV    A,R3
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOV    A,R4
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOV    A,R6
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOVX   @DPTR,A
+chs_cbw_done:
+        LJMP   cbw_prefilter
+
+; R2:R3:R4 /= R5, A = remainder
+chs_div24:
+        MOV    R0,#24
+        CLR    A
+chs_div24_bit:
+        CLR    C
+        XCH    A,R4
+        RLC    A
+        XCH    A,R4
+        XCH    A,R3
+        RLC    A
+        XCH    A,R3
+        XCH    A,R2
+        RLC    A
+        XCH    A,R2
+        RLC    A
+        CLR    C
+        SUBB   A,R5
+        JNC    chs_div24_one
+        ADD    A,R5
+        SJMP   chs_div24_next
+chs_div24_one:
+        INC    R4
+chs_div24_next:
+        DJNZ   R0,chs_div24_bit
+        RET
+
+; ATA PASS-THROUGH to an IDE drive: 0937 handles SAT(12) itself, so SAT(16)
+; is converted to it. Only PIO data-in of one sector (IDENTIFY, SMART READ
+; DATA) goes through, anything else can hang the IDE bus and is rejected.
+chs_sat_filter:
+        MOV    DPTR,#X_CBW_CDB
+        MOVX   A,@DPTR
+        CJNE   A,#85h,chs_sat_12
+        MOV    A,#0A1h
+        MOVX   @DPTR,A
+        MOV    R3,#0
+chs_sat_move:
+        MOV    A,R3
+        MOV    DPTR,#chs_sat16_map
+        MOVC   A,@A+DPTR
+        JZ     chs_sat_check
+        MOV    R1,A                     ; from
+        INC    R3
+        MOV    A,R3
+        MOVC   A,@A+DPTR
+        INC    R3
+        MOV    DPH,#HIGH X_BUF
+        MOV    DPL,R1
+        MOV    R1,A                     ; to
+        MOVX   A,@DPTR
+        MOV    DPL,R1
+        MOVX   @DPTR,A
+        SJMP   chs_sat_move
+chs_sat_12:
+        CJNE   A,#0A1h,chs_sat_ret
+chs_sat_check:
+        MOV    DPTR,#X_CBW_CDB + 1
+        MOVX   A,@DPTR
+        CJNE   A,#4 SHL 1,chs_sat_reject ; protocol 4: PIO data-in
+        MOV    DPTR,#X_BUF + 8          ; CBW data length, LE
+        MOVX   A,@DPTR
+        JNZ    chs_sat_reject
+        INC    DPTR
+        MOVX   A,@DPTR
+        CJNE   A,#02h,chs_sat_reject
+        INC    DPTR
+        MOVX   A,@DPTR
+        JNZ    chs_sat_reject
+        INC    DPTR
+        MOVX   A,@DPTR
+        JZ     chs_sat_ret
+chs_sat_reject:
+        MOV    DPTR,#X_CBW_CDB
+        MOV    A,#0FFh                  ; unknown opcode, the ROM fails it
+        MOVX   @DPTR,A
+chs_sat_ret:
+        RET
+
+; SAT(16) -> SAT(12): pairs of buffer offsets (from, to), 0 ends
+chs_sat16_map:
+        DB     0Fh + 4,  0Fh + 3        ; features
+        DB     0Fh + 6,  0Fh + 4        ; count
+        DB     0Fh + 8,  0Fh + 5        ; LBA low
+        DB     0Fh + 10, 0Fh + 6        ; LBA mid
+        DB     0Fh + 12, 0Fh + 7        ; LBA high
+        DB     0Fh + 13, 0Fh + 8        ; device
+        DB     0Fh + 14, 0Fh + 9        ; command
+        DB     0
+
+;------------------------------------------------------------------------------
+; Read/write
+;------------------------------------------------------------------------------
+
+; Replaces rom_pata_rw_lba28 in the DMA path: wait for DRQ between the
+; READ MULTIPLE commands of one transfer
+chs_rw_dma:
+        MOV    chs_sel,#0
+chs_rw_dma_wait:
+        LCALL  rom_ide_wait_args
+        LCALL  rom_ide_wait_not_busy
+        MOV    A,R7
+        JB     ACC.0,chs_rw_dma_err
+        JB     ACC.3,chs_rw             ; DRQ
+        MOV    A,chs_more
+        JZ     chs_rw
+        DJNZ   chs_retry,chs_rw_dma_wait
+        DJNZ   chs_sel,chs_rw_dma_wait
+chs_rw_dma_err:
+        MOV    chs_err,#1
+        MOV    chs_more,#0
+        SJMP   chs_rw
+
+; Replaces rom_ide_wait_not_busy after a DMA transfer: report a saved error
+chs_wait_status:
+        LCALL  rom_ide_wait_not_busy
+        MOV    A,R7
+        ORL    A,chs_err
+        MOV    R7,A
+        MOV    chs_err,#0
+        RET
+
+; Replaces rom_pata_rw_lba28 in the PIO path
+chs_rw_pio:
+        CLR    A
+        MOV    chs_err,A
+        MOV    chs_more,A
+
+; The ROM advances the address as an LBA, carry the sector into head and
+; cylinder for a CHS drive
+chs_rw:
+        MOV    A,chs_spt
+        JZ     chs_rw_rom
+        MOV    DPTR,#020Fh              ; sector
+        MOVX   A,@DPTR
+chs_rw_carry:
+        MOV    B,A
+        SETB   C
+        SUBB   A,chs_spt
+        JC     chs_rw_carried
+        INC    A
+        MOV    B,A
+        MOV    DPTR,#020Ch              ; head
+        MOVX   A,@DPTR
+        INC    A
+        CJNE   A,chs_heads,chs_rw_head
+        CLR    A
+        MOVX   @DPTR,A
+        MOV    DPTR,#020Eh              ; cylinder low
+        MOVX   A,@DPTR
+        INC    A
+        MOVX   @DPTR,A
+        JNZ    chs_rw_next_sector
+        MOV    DPTR,#020Dh              ; cylinder high
+        MOVX   A,@DPTR
+        INC    A
+chs_rw_head:
+        MOVX   @DPTR,A
+chs_rw_next_sector:
+        MOV    A,B
+        SJMP   chs_rw_carry
+chs_rw_carried:
+        MOV    DPTR,#020Fh
+        MOV    A,B
+        MOVX   @DPTR,A
+        MOV    A,chs_more
+        JZ     chs_rw_first
+        DEC    chs_more
+        MOV    DPTR,#X_XFER_DONE
+        LCALL  rom_ld32_dptr_a
+        MOV    R7,A
+        LJMP   rom_pata_rw_set_count
+
+chs_rw_rom:
+        LJMP   rom_pata_rw_lba28
+
+; Reads in block mode: one READ MULTIPLE per block size instead of the
+; ROM's single-block commands
+chs_rw_first:
+        MOV    A,cbw_flags
+        JNB    ACC.7,chs_rw_rom
+        MOV    DPTR,#X_RESIDUE + 1
+        MOVX   A,@DPTR
+        MOV    R7,#7Fh
+        JNZ    chs_rw_sectors
+        INC    DPTR
+        MOVX   A,@DPTR
+        CLR    C
+        RRC    A
+        MOV    R7,A                     ; sectors left
+chs_rw_sectors:
+        LCALL  chs_entry_ptrs
+        MOVX   A,@DPTR
+        JNB    ACC.7,chs_rw_rom         ; block mode off
+        INC    DPTR
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    chs_block,A
+        MOV    B,A
+        MOV    A,R7
+        DIV    AB
+        JZ     chs_rw_rom
+        DEC    A
+        JZ     chs_rw_rom
+        MOV    chs_more,A
+        MOV    A,R7
+        SUBB   A,B
+        MOVX   @DPTR,A
+        MOV    DPTR,#8028h
+        MOV    A,#01h
+        MOVX   @DPTR,A
+        LCALL  rom_pata_rw_lba28
+        LCALL  rom_pata_dma_off
+        LCALL  chs_entry_ptrs
+        INC    DPTR
+        INC    DPTR
+        MOV    A,chs_block
+        MOVX   @DPTR,A
+        MOV    v6A,A
+        ADD    A,chs_block
+        MOV    v65,A
+        LJMP   rom_pata_rw_store_len

@@ -7,6 +7,13 @@
   - Idle spin-down: Drives spin down after 5 minutes idle.
   - The adapter reports the drive's own name instead of fixed vendor/product strings.
 
+## CHS support
+
+- **Old pre-LBA IDE drives work**, ported from oerg866's 09.23 CHS patch: geometry detection and
+  setting (`probe`, `chs`), PIO mode (`mode`), block mode (`block`) and `reset`.
+- **No IDE wait with only a SATA drive.** The adapter no longer waits for slow IDE drives at
+  power-up when only a SATA drive is connected.
+
 ## Tools
 
 - **One program, `is611`, for Windows and Linux**, with flashing built in. On Linux a udev rule

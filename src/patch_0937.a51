@@ -16,6 +16,10 @@ SLOT_MAIN_LOOP          EQU 15  ; 'SCSI_ReadToc'
 
 HOOKS   EQU (1 SHL SLOT_STORAGE_INIT) OR (1 SHL SLOT_POWER_MODE) OR (1 SHL SLOT_GPIO_LED) OR (1 SHL SLOT_MAIN_LOOP)
 
+; 0937's own READ CAPACITY(16): only differs from the ROM's with 4K sector
+; emulation (settings B1h bit 0). Left out to make room for the CHS code.
+RC16_4K EQU 0
+
 VER_HI  EQU 09h
 VER_LO  EQU 37h
 
@@ -26,7 +30,7 @@ VER_LO  EQU 37h
 ; Hook 15: replaces the whole ROM main loop
 main_loop:
         POP    PSW
-        CLR    A
+        LCALL  chs_clear_mailboxes
         CLR    A
         MOV    DPTR,#X_GEN1_LATCH0
         MOVX   @DPTR,A
@@ -254,7 +258,7 @@ L_F198:
         MOVX   @DPTR,A
         SJMP   L_F1D6
 L_F1BF:
-        LCALL  cbw_prefilter
+        LCALL  chs_cbw
         MOV    A,DMA_STAT
         JNB    ACC.4,L_F1D6
         MOV    A,DMA_STAT
@@ -379,7 +383,7 @@ L_F2A3:
         LCALL  rom_pata_rw_cmd
         SJMP   L_F2B4
 L_F2B1:
-        LCALL  rom_pata_rw_lba28
+        LCALL  chs_rw_dma
 L_F2B4:
         LCALL  residue_sub_xfer
         MOV    A,R4
@@ -394,7 +398,7 @@ L_F2C0:
         LJMP   L_F3E7
 L_F2C9:
         LCALL  rom_ide_wait_args
-        LCALL  rom_ide_wait_not_busy
+        LCALL  chs_wait_status
         MOV    v53,R7
         MOV    A,v53
         JNB    ACC.0,L_F2E1
@@ -722,7 +726,7 @@ L_F513:
         DB      00h,00h,00h,00h
         LJMP   L_F650
 L_F520:
-        LCALL  rom_pata_rw_lba28
+        LCALL  chs_rw_pio
         LCALL  residue_sub_xfer
         MOV    A,R4
         ORL    A,R5
@@ -851,7 +855,7 @@ L_F602:
         ORL    A,R6
         ORL    A,R7
         JZ     L_F620
-        LCALL  rom_pata_rw_lba28
+        LCALL  chs_rw_pio
         LCALL  residue_sub_xfer
         MOV    A,R4
         ORL    A,R5
@@ -952,7 +956,7 @@ drive_init:
         MOV    num_devices,A
         LCALL  storage_init
         LCALL  ide_nien_clear
-        LJMP   rom_pata_bus_init
+        LJMP   chs_bus_init
 
 ; IDENTIFY (R7=ECh) / IDENTIFY PACKET (A1h), 100 ms timeout; R7=AAh ok, 55h timeout
 sata_identify:
@@ -1030,7 +1034,7 @@ L_F743:
         JZ     L_F759
         LCALL  ide_nien_clear
         LCALL  rom_pata_soft_reset
-        LCALL  rom_pata_set_xfer_modes
+        LCALL  chs_set_xfer_modes
 L_F759:
         CLR    A
         MOV    R0,#91h
@@ -1198,11 +1202,15 @@ cbw_prefilter:
 L_F871:
         MOV    DPTR,#X_CBW_CDB
         MOVX   A,@DPTR
+IF RC16_4K
         ADD    A,#62h
         JNZ    L_F87C
         LJMP   L_F927
 L_F87C:
         ADD    A,#0FDh
+ELSE
+        XRL    A,#0A1h
+ENDIF
         JZ     L_F883
         LJMP   rom_handle_cbw
 L_F883:
@@ -1288,6 +1296,7 @@ L_F91E:
         MOV    A,#02h
         MOVX   @DPTR,A
         RET
+IF RC16_4K
 L_F927:
         LCALL  parse_cbw
         LCALL  rom_cur_dev_type
@@ -1299,6 +1308,7 @@ L_F927:
         MOV    A,R7
         MOV    DPTR,#X_CMD_STATE
         JZ     L_F945
+ENDIF
 L_F941:
         MOV    A,#01h
         MOVX   @DPTR,A
@@ -1402,6 +1412,7 @@ pata_dma_abort_all:
         LCALL  rom_usb_bulk_rearm
         LJMP   rom_h_6B4B_x8028
 
+IF RC16_4K
 ; READ CAPACITY(16) for SATA, block size 4096 in 4K mode (ROM always says 512)
 read_capacity16:
         MOV    A,cdb1
@@ -1509,6 +1520,7 @@ L_FA9A:
 L_FAAE:
         MOV    R7,#00h
         RET
+ENDIF
 
 short_delay:
         CLR    A
@@ -1942,7 +1954,7 @@ L_FFB5:
         JZ     L_FFC3
         MOV    A,sys_flags
         JNB    ACC.0,L_FFC3
-        LCALL  rom_pata_set_xfer_modes
+        LCALL  chs_set_xfer_modes
 L_FFC3:
         MOV    DPTR,#0106h
         MOVX   A,@DPTR
@@ -1961,7 +1973,7 @@ L_FFD3:
         JZ     L_FFE4
         MOV    A,sys_flags
         JNB    ACC.0,L_FFE4
-        LCALL  rom_pata_set_xfer_modes
+        LCALL  chs_set_xfer_modes
 L_FFE4:
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
@@ -1979,6 +1991,8 @@ gpio_led_stub:
         MOV    v53,R7
         MOV    v54,R5
         RET
+
+$INCLUDE(chs.a51)
 
         ORG     0FFF5h
         DB      20h,14h,12h,23h         ; build date 2014-12-23, BCD
