@@ -40,7 +40,7 @@ main_loop:
         MOVX   A,@DPTR
         ORL    A,#80h
         MOVX   @DPTR,A
-        LCALL  drive_init
+        ACALL  drive_init
         MOV    A,dev_flags
         JNB    ACC.0,L_F080
         LCALL  rom_pata_any_drive
@@ -78,8 +78,8 @@ L_F09B:
 L_F0A9:
         MOV    A,usb_evt
         JNB    ACC.1,L_F0B4
-        LCALL  usb_bus_reset
-        LJMP   L_F14A
+        ACALL  usb_bus_reset
+        AJMP   L_F14A
 L_F0B4:
         MOV    A,usb_evt
         JB     ACC.3,L_F0BE
@@ -98,7 +98,7 @@ L_F0CA:
         MOVX   A,@DPTR
         JNB    ACC.7,L_F0DF
 L_F0D6:
-        LCALL  usb_suspend
+        ACALL  usb_suspend
         LCALL  rom_usb_resume
         ORL    opt_flags,#10h
 L_F0DF:
@@ -159,27 +159,27 @@ L_F14A:
         MOVX   A,@DPTR
         DEC    A
         JNZ    L_F154
-        LJMP   L_F1DC
+        AJMP   L_F1DC
 L_F154:
         DEC    A
         JNZ    L_F15A
-        LJMP   L_F1F9
+        AJMP   L_F1F9
 L_F15A:
         DEC    A
         JNZ    L_F160
-        LJMP   L_F348
+        AJMP   L_F348
 L_F160:
         ADD    A,#0FEh
         JNZ    L_F167
-        LJMP   L_F3BC
+        AJMP   L_F3BC
 L_F167:
         ADD    A,#05h
         JZ     L_F16E
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F16E:
         MOV    A,usb_evt
         JB     ACC.4,L_F176
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F176:
         ANL    usb_evt,#0EFh
         MOV    A,opt_flags
@@ -229,23 +229,23 @@ L_F1BF:
         LCALL  wake_after_standby
 L_F1D6:
         ANL    opt_flags,#0EFh
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F1DC:
         LCALL  rom_csw_ptr
         MOVX   A,@DPTR
         JNB    ACC.3,L_F1E6
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F1E6:
         MOV    A,#63h
         ADD    A,R7
         LCALL  rom_dptr_r6_a
         MOVX   A,@DPTR
         JNB    ACC.3,L_F1F3
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F1F3:
         CLR    A
         MOV    csw_status,A
-        LJMP   L_F2FC
+        AJMP   L_F2FC
 L_F1F9:
         MOV    R0,#94h
         MOV    A,@R0
@@ -265,21 +265,21 @@ L_F212:
         MOVX   A,@DPTR
         XRL    A,#03h
         JZ     L_F21D
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F21D:
         LCALL  ld32b_residue
         SETB   C
         LCALL  rom_c_ulcmp
         JNC    L_F229
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F229:
         MOV    A,cbw_flags
         JB     ACC.7,L_F231
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F231:
         LCALL  rom_h_6B27
         MOV    DPTR,#X_CMD_STATE
-        LJMP   L_F32F
+        AJMP   L_F32F
 L_F23A:
         MOV    R0,#94h
         MOV    A,@R0
@@ -287,7 +287,7 @@ L_F23A:
         MOV    DPTR,#X_SATA_BUSY
         MOVX   A,@DPTR
         JZ     L_F249
-        LJMP   L_F33B
+        AJMP   L_F33B
 L_F249:
         MOV    A,dev_flags
         JB     ACC.5,L_F255
@@ -296,15 +296,15 @@ L_F249:
         JNB    ACC.0,L_F264
 L_F255:
         MOV    R7,#01h
-        LCALL  sata_comreset
+        ACALL  sata_comreset
         LCALL  rom_sata_rw_complete
         MOV    R7,#08h
         LCALL  power_mode_set
         SJMP   L_F273
 L_F264:
         MOV    DPTR,#X_RESIDUE
-        LCALL  rom_c_lstkxdata
-        DB      00h,00h,00h,00h
+        LCALL  rom_zero3
+        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
         MOV    A,ata_ret                ; 1: CHECK CONDITION, sense from ata_request_sense
         MOV    DPTR,#X_SENSE_CODE
         MOVX   @DPTR,A
@@ -313,19 +313,19 @@ L_F273:
         MOV    A,R7
         MOV    DPTR,#X_CMD_STATE
         JZ     L_F27F
-        LJMP   L_F32F
+        AJMP   L_F32F
 L_F27F:
-        LJMP   L_F335
+        AJMP   L_F335
 L_F282:
         MOV    DPTR,#8000h
         MOVX   A,@DPTR
         JNB    ACC.7,L_F289
-        LJMP   L_F301
+        SJMP   L_F301
 L_F289:
         MOV    DPTR,#8022h
         MOVX   A,@DPTR
         JNB    ACC.0,L_F293
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F293:
         MOV    A,DMA_CH
         JZ     L_F2C9
@@ -335,7 +335,7 @@ L_F293:
         ORL    A,R6
         ORL    A,R7
         JNZ    L_F2A3
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F2A3:
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
@@ -353,11 +353,11 @@ L_F2B4:
         ORL    A,R6
         ORL    A,R7
         JNZ    L_F2C0
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F2C0:
         LCALL  rom_ld32_xferlen
         LCALL  rom_advance_lba
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F2C9:
         LCALL  rom_ide_wait_args
         LCALL  chs_wait_status
@@ -411,10 +411,10 @@ L_F30F:
         MOVX   A,@DPTR
         ANL    A,#7Fh
         MOVX   @DPTR,A
-        LCALL  pata_pio_data_phase
+        ACALL  pata_pio_data_phase
         MOV    A,R7
         JZ     L_F326
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F326:
         LCALL  rom_usb_ep_halted
         MOV    A,R7
@@ -423,16 +423,16 @@ L_F326:
 L_F32F:
         MOV    A,#01h
         MOVX   @DPTR,A
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F335:
         MOV    A,#03h
         MOVX   @DPTR,A
-        LJMP   L_F3E7
+        AJMP   L_F3E7
 L_F33B:
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  rom_c_lstkxdata
-        DB      00h,00h,00h,00h
-        LJMP   L_F3E7
+        LCALL  rom_zero3
+        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
+        AJMP   L_F3E7
 L_F348:
         MOV    csw_status,#01h
         MOV    DPTR,#X_SENSE_CODE
@@ -580,8 +580,8 @@ L_F42C:
         SJMP   L_F44A
 L_F440:
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  rom_c_lstkxdata
-        DB      00h,00h,00h,00h
+        LCALL  rom_zero3
+        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
 L_F44A:
         MOV    A,dev_flags
         JNB    ACC.0,L_F469
@@ -589,27 +589,27 @@ L_F44A:
         JZ     L_F469
         LCALL  sata_det
         JZ     L_F45C
-        LJMP   L_F0A9
+        AJMP   L_F0A9
 L_F45C:
         MOV    A,sys_flags
         JNB    ACC.0,L_F463
         SJMP   L_F476
 L_F463:
-        LCALL  drive_init
-        LJMP   L_F0A9
+        ACALL  drive_init
+        AJMP   L_F0A9
 L_F469:
         LCALL  sata_det
         JNZ    L_F471
-        LJMP   L_F0A9
+        AJMP   L_F0A9
 L_F471:
         MOV    A,sys_flags
         JNB    ACC.0,L_F47C
 L_F476:
         LCALL  rom_usb_reconnect
-        LJMP   L_F0A9
+        AJMP   L_F0A9
 L_F47C:
-        LCALL  drive_init
-        LJMP   L_F0A9
+        ACALL  drive_init
+        AJMP   L_F0A9
 
 ; Replaces ROM pata_pio_data_phase (hook 12 default); R7=1 when done
 pata_pio_data_phase:
@@ -657,7 +657,7 @@ pata_pio_data_phase:
         MOV    v5C,R1
         MOV    A,cbw_flags
         JB     ACC.7,L_F4DA
-        LJMP   L_F5BD
+        AJMP   L_F5BD
 L_F4DA:
         LCALL  rom_ide_wait_args
         LCALL  rom_ide_wait_not_busy
@@ -672,7 +672,7 @@ L_F4DA:
 L_F4F4:
         MOV    A,v54
         JNB    ACC.0,L_F4FC
-        LJMP   L_F5A6
+        AJMP   L_F5A6
 L_F4FC:
         LCALL  cmp32_pio
         JNZ    L_F535
@@ -687,9 +687,9 @@ L_F50A:
         JNZ    L_F50A
 L_F513:
         LCALL  clr_pio_err
-        LCALL  rom_c_lstkxdata
-        DB      00h,00h,00h,00h
-        LJMP   L_F650
+        LCALL  rom_zero3
+        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
+        AJMP   L_F650
 L_F520:
         LCALL  chs_rw_pio
         LCALL  residue_sub_xfer
@@ -735,7 +735,7 @@ L_F535:
         MOV    A,R4
         ADDC   A,v2D
         MOV    R4,A
-        LJMP   L_F5B7
+        SJMP   L_F5B7
 L_F564:
         LCALL  cmp32_pio
         JNC    L_F590
@@ -762,9 +762,9 @@ L_F590:
         LCALL  short_delay
         LCALL  rom_wait_dma_done
         MOV    DPTR,#X_RESIDUE
-        LCALL  rom_c_lstkxdata
-        DB      00h,00h,00h,00h
-        LJMP   L_F649
+        LCALL  rom_zero3
+        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
+        AJMP   L_F649
 L_F5A6:
         MOV    R7,#02h
         LCALL  rom_ide_read_regs
@@ -774,7 +774,7 @@ L_F5A6:
         LCALL  add32
 L_F5B7:
         LCALL  rom_st32_residue
-        LJMP   L_F649
+        AJMP   L_F649
 L_F5BD:
         LCALL  cmp32_pio
         JZ     L_F602
@@ -812,7 +812,7 @@ L_F5F8:
         MOVX   A,@DPTR
         ORL    A,#20h
         MOVX   @DPTR,A
-        LJMP   L_F62A
+        SJMP   L_F62A
 L_F602:
         LCALL  ld32_residue
         MOV    A,R4
@@ -834,8 +834,8 @@ L_F61D:
         RET
 L_F620:
         LCALL  clr_pio_err
-        LCALL  rom_c_lstkxdata
-        DB      00h,00h,00h,00h
+        LCALL  rom_zero3
+        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
 L_F62A:
         LCALL  rom_ide_wait_args
         LCALL  rom_ide_wait_not_busy
@@ -989,7 +989,7 @@ usb_bus_reset:
         JZ     L_F743
         CLR    A
         MOV    R7,A
-        LCALL  sata_comreset
+        ACALL  sata_comreset
 L_F743:
         LCALL  pata_dma_abort_all
         MOV    A,DMA_CH
@@ -1011,8 +1011,8 @@ L_F759:
         ANL    usb_evt,#0FDh
         ANL    sys_flags,#0E0h
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  rom_c_lstkxdata
-        DB      00h,00h,00h,00h
+        LCALL  rom_zero3
+        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
         MOV    DPTR,#0418h
         MOVX   A,@DPTR
         ANL    A,#0FDh
@@ -1051,8 +1051,8 @@ L_F7A3:
         MOV    A,dev_flags
         JB     ACC.6,L_F7DF
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  rom_c_lstkxdata
-        DB      00h,00h,00h,00h
+        LCALL  rom_zero3
+        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
         MOV    A,usb_evt
         ANL    A,#13h
         JNZ    L_F7DF
@@ -1241,7 +1241,7 @@ flush_all_drives:
         MOV    v56,A
         MOV    A,dev_flags
         JNB    ACC.0,L_F96D
-        LCALL  det_state_xor5
+        ACALL  det_state_xor5
         JZ     L_F96D
         MOV    v56,#01h
         MOV    R7,#01h
@@ -1301,13 +1301,13 @@ wake_after_standby:
         JNB    ACC.6,L_F9C9
         ANL    dev_flags,#0BFh
         MOV    DPTR,#X_IDLE_COUNT
-        LCALL  rom_c_lstkxdata
-        DB      00h,00h,00h,00h
+        LCALL  rom_zero3
+        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
 L_F9C9:
         MOV    A,dev_flags
         JB     ACC.3,L_F9D3
         MOV    R7,#08h
-        LCALL  power_mode_set
+        ACALL  power_mode_set
 L_F9D3:
         RET
 
@@ -1629,11 +1629,11 @@ L_FDC8:
 storage_init:
         MOV    A,dev_flags
         JNB    ACC.0,L_FE21
-        LJMP   L_FF8F
+        AJMP   L_FF8F
 L_FE21:
-        LCALL  det_state_xor5
+        ACALL  det_state_xor5
         JNZ    L_FE29
-        LJMP   L_FF8F
+        AJMP   L_FF8F
 L_FE29:
         MOV    DPTR,#X_DET_STATE
         MOVX   A,@DPTR
@@ -1650,13 +1650,13 @@ L_FE36:
         JZ     L_FE97
         ADD    A,#02h
         JZ     L_FE47
-        LJMP   L_FF8F
+        AJMP   L_FF8F
 L_FE47:
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
         JNB    ACC.1,L_FE5C
 L_FE4E:
-        LCALL  sata_det
+        ACALL  sata_det
         JZ     L_FE4E
 L_FE53:
         MOV    DPTR,#X_SATA_SIG
@@ -1669,7 +1669,7 @@ L_FE5C:
 L_FE5F:
         MOV    A,v57
         JZ     L_FE73
-        LCALL  sata_det
+        ACALL  sata_det
         JNZ    L_FE73
         DEC    v57
         MOV    R7,#01h
@@ -1707,7 +1707,7 @@ L_FEA0:
         JC     L_FEAE
         MOV    A,v58
         JNZ    L_FEAE
-        LJMP   L_FF8F
+        AJMP   L_FF8F
 L_FEAE:
         MOV    DPTR,#X_SATA_SIG
         MOVX   A,@DPTR
@@ -1740,7 +1740,7 @@ L_FEDA:
         MOV    R7,A
 L_FEDC:
         LCALL  sata_comreset
-        LCALL  sata_wait_signature
+        ACALL  sata_wait_signature
         INC    v57
         SJMP   L_FEA0
 
@@ -1840,7 +1840,7 @@ L_FF52:
 L_FF84:
         MOV    v57,#05h
         MOV    R7,#01h
-        LJMP   L_FEDC
+        AJMP   L_FEDC
 L_FF8F:
         RET
 
@@ -1869,7 +1869,7 @@ L_FFB5:
         JZ     L_FFC3
         MOV    A,sys_flags
         JNB    ACC.0,L_FFC3
-        LCALL  chs_set_xfer_modes
+        ACALL  chs_set_xfer_modes
 L_FFC3:
         MOV    DPTR,#0106h
         MOVX   A,@DPTR
@@ -1888,7 +1888,7 @@ L_FFD3:
         JZ     L_FFE4
         MOV    A,sys_flags
         JNB    ACC.0,L_FFE4
-        LCALL  chs_set_xfer_modes
+        ACALL  chs_set_xfer_modes
 L_FFE4:
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR

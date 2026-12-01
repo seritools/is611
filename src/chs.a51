@@ -59,7 +59,7 @@ chs_bus_each:
         INC    chs_dev
         MOV    A,chs_dev
         CJNE   A,#2,chs_bus_each
-        LJMP   chs_set_xfer_modes
+        AJMP   chs_set_xfer_modes
 
 ; XDATA is not cleared at power on, the mailboxes would hold garbage
 chs_clear_mailboxes:
@@ -317,7 +317,7 @@ chs_cbw:
         CJNE   A,#03h,chs_cbw_no_sense
         MOV    A,ata_ret
         JZ     chs_cbw_no_sense
-        LJMP   ata_request_sense
+        AJMP   ata_request_sense
 chs_cbw_no_sense:
         MOV    ata_ret,#0
         MOV    DPTR,#PIO_REQUEST
@@ -515,7 +515,7 @@ chs_sat_regs:
 ; Linux libata builds it. RECOVERED ERROR, 00/1D: ATA information available.
 ata_request_sense:
         MOV    ata_ret,#0
-        LCALL  parse_cbw
+        ACALL  parse_cbw
         MOV    DPTR,#X_BUF
         MOV    A,#0F0h                  ; current, fixed format, INFORMATION valid
         MOVX   @DPTR,A
@@ -548,9 +548,9 @@ ata_sense_store:
         MOV    A,R7
         MOV    DPTR,#X_CMD_STATE
         JZ     ata_sense_done
-        LJMP   L_F941
+        AJMP   L_F941
 ata_sense_done:
-        LJMP   L_F945
+        AJMP   L_F945
 
 ; Sense bytes 1..17: constants, or 9030h + n for the D2H FIS registers
 ata_sense_map:

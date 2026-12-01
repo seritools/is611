@@ -58,7 +58,6 @@ rom_h_6B4B_x8028         CODE 6B4Bh
 rom_c_ulcmp              CODE 10C5h
 rom_c_lshl               CODE 10E9h
 rom_c_lstxdata           CODE 10FCh
-rom_c_lstkxdata          CODE 1108h
 rom_ide_read_error       CODE 1CBDh
 rom_cur_dev_type         CODE 288Eh
 rom_cmp_cbwlen_zero      CODE 2A89h
@@ -78,6 +77,7 @@ rom_pata_rw_set_count    CODE 0FAFh     ; pata_rw_lba28: DMA count R4..R7, direc
 rom_pata_set_xfer_mode   CODE 1FCCh
 rom_request_sense_send   CODE 5245h     ; scsi_request_sense: send 800h (cbw length, max 18), residue
 rom_ld32_dptr_a          CODE 2A58h     ; R4..R6,A = BE32 at @DPTR
+rom_zero3                CODE 2B2Fh     ; A = 0, @DPTR..+2 = 0, DPTR -> +3
 rom_pata_identify_cmd    CODE 4E66h
 rom_pata_bus_init_probe  CODE 59A9h     ; pata_bus_init from the bus probe on
 rom_pata_issue_taskfile  CODE 5B75h
