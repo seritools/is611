@@ -71,7 +71,7 @@ rom_ld32b_dptr           CODE 3B1Fh
 rom_pata_rw_store_len    CODE 0F7Bh     ; pata_rw_lba28: store length v63..v6A, set DMA count
 rom_pata_rw_set_count    CODE 0FAFh     ; pata_rw_lba28: DMA count R4..R7, direction
 rom_pata_set_xfer_mode   CODE 1FCCh
-rom_request_sense_send   CODE 5245h     ; scsi_request_sense: send 800h (cbw length, max 18), residue
+rom_sense_send_v56       CODE 5256h     ; its tail: send v56 bytes of 800h, halt bulk-in if the CBW wants more
 rom_ld32_dptr_a          CODE 2A58h     ; R4..R6,A = BE32 at @DPTR
 rom_zero3                CODE 2B2Fh     ; A = 0, @DPTR..+2 = 0, DPTR -> +3
 rom_pata_identify_cmd    CODE 4E66h

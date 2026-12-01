@@ -267,6 +267,7 @@ st_sata_err:
 st_sata_ok:
         LCALL  rom_residue_zero
         MOV    A,ata_ret                ; 1: CHECK CONDITION, sense from ata_request_sense
+        ANL    A,#01h
         MOV    DPTR,#X_SENSE_CODE
         MOVX   @DPTR,A
         AJMP   st_to_csw_halt
@@ -863,7 +864,11 @@ sat_nondata_sata:
         INC    DPTR
         MOV    A,cdb2
         JNB    ACC.5,L_FIS_NO_CK        ; CK_COND: return the ATA registers
-        MOV    ata_ret,#1
+        MOV    A,cdb1
+        ANL    A,#01h                   ; extend (reserved in the 12-byte form)
+        RR     A
+        INC    A
+        MOV    ata_ret,A                ; 1, 81h: 48-bit
 L_FIS_NO_CK:
         MOV    R3,#0
         MOV    A,cdb0
@@ -1348,7 +1353,7 @@ si_try:
         INC    R7
 si_reset:
         ACALL  sata_comreset
-        ACALL  sata_wait_signature
+        LCALL  sata_wait_signature
         INC    v57
         SJMP   si_retry
 si_found:

@@ -547,10 +547,7 @@ chs_sat16_byte:
         MOV    DPL,#LOW (X_CBW_CDB + 10)
         CLR    A
         MOVX   @DPTR,A
-        MOV    DPL,#LOW (X_CBW_CDB + 1)
-        MOVX   A,@DPTR
-        ANL    A,#0FEh                  ; no extend bit in the 12-byte form
-        MOVX   @DPTR,A
+        ; the extend bit stays in byte 1 (reserved in the 12-byte form) for ide_check_cond
         MOV    DPL,#LOW X_CBW_CDB
         MOV    A,#0A1h
         MOVX   @DPTR,A
@@ -575,20 +572,23 @@ chs_select:
 ;------------------------------------------------------------------------------
 
 ; REQUEST SENSE after an ATA PASS-THROUGH with CK_COND (e.g. SMART RETURN
-; STATUS) or an IDE error: fixed format sense with the drive's registers, as
-; Linux libata builds it. RECOVERED ERROR (ABORTED COMMAND on ERR), 00/1D:
-; ATA information available.
+; STATUS) or an IDE error: descriptor format sense with the ATA Status Return
+; descriptor (hdparm accepts no other, and only it has room for the 48-bit
+; registers). RECOVERED ERROR (ABORTED COMMAND on ERR), 00/1D: ATA
+; information available. ata_ret bit 7: 48-bit command, set EXTEND.
+SENSE_LEN       EQU 22
+
 ata_request_sense:
         MOV    A,ata_ret
+        MOV    R4,A
         MOV    R2,#HIGH 9030h           ; 1: SATA D2H FIS
-        DEC    A
-        JZ     ata_sense_sata
-        MOV    R2,#HIGH IDE_REGS        ; 2: IDE registers saved by ide_nondata
+        JNB    ACC.1,ata_sense_sata
+        MOV    R2,#HIGH IDE_REGS        ; 2: IDE registers saved by ide_check_cond
 ata_sense_sata:
         MOV    ata_ret,#0
         LCALL  parse_cbw
         MOV    DPTR,#X_BUF
-        MOV    A,#0F0h                  ; current, fixed format, INFORMATION valid
+        MOV    A,#72h                   ; current, descriptor format
         MOVX   @DPTR,A
         MOV    R3,#0
 ata_sense_byte:
@@ -610,27 +610,45 @@ ata_sense_store:
         MOV    A,B
         MOVX   @DPTR,A
         INC    R3
-        CJNE   R3,#17,ata_sense_byte
-        MOV    DPTR,#X_BUF + 4          ; status
+        CJNE   R3,#SENSE_LEN - 1,ata_sense_byte
+        MOV    A,R4
+        RL     A
+        ANL    A,#01h
+        MOV    DPTR,#X_BUF + 10         ; EXTEND
+        MOVX   @DPTR,A
+        MOV    DPL,#LOW (X_BUF + 21)    ; status
         MOVX   A,@DPTR
         JNB    ACC.0,ata_sense_send
-        MOV    DPL,#LOW (X_BUF + 2)
+        MOV    DPL,#LOW (X_BUF + 1)
         MOV    A,#0Bh                   ; ERR: ABORTED COMMAND
         MOVX   @DPTR,A
 ata_sense_send:
-        LCALL  rom_request_sense_send
+        ; the CBW length, at most all of it; the ROM's own send stops at 18
+        MOV    A,cbw_len_b3
+        ORL    A,cbw_len_b2
+        ORL    A,cbw_len_b1
+        JNZ    ata_sense_all
+        MOV    A,cbw_len_b0
+        CJNE   A,#SENSE_LEN,$+3
+        JC     ata_sense_len
+ata_sense_all:
+        MOV    A,#SENSE_LEN
+ata_sense_len:
+        MOV    v56,A
+        LCALL  rom_sense_send_v56
         LCALL  rom_sense_clear
         LJMP   csw_next_state
 
-; Sense bytes 1..17: constants, or offset n of the D2H FIS (9030h) or its
+; Sense bytes 1..21: constants, or offset n of the D2H FIS (9030h) or its
 ; IDE copy (IDE_REGS)
 ata_sense_map:
-        DB     0, 01h                   ; RECOVERED ERROR
-        DB     33h, 32h, 37h, 3Ch       ; error, status, device, count
-        DB     0Ah, 0                   ; additional length
-        DB     34h, 35h, 36h            ; LBA low, mid, high
-        DB     0, 1Dh                   ; ASC/ASCQ
-        DB     0, 0, 0, 0
+        DB     01h, 0, 1Dh, 0, 0, 0     ; RECOVERED ERROR, ASC/ASCQ
+        DB     0Eh                      ; additional length
+        DB     09h, 0Ch, 0              ; ATA Status Return, its length, EXTEND
+        DB     33h, 3Dh, 3Ch            ; error, count 15..8, 7..0
+        DB     38h, 34h, 39h, 35h       ; LBA 31..24, 7..0, 39..32, 15..8
+        DB     3Ah, 36h                 ; LBA 47..40, 23..16
+        DB     37h, 32h                 ; device, status
 
 ;------------------------------------------------------------------------------
 ; ATA pass-through on IDE
@@ -745,8 +763,48 @@ ide_check_cond:
         MOV    R7,#0FEh
         LCALL  rom_ide_read_regs
         MOV    R3,#1
-ide_check_reg:
-        MOV    DPL,R3
+        MOV    R2,#7
+        ACALL  ide_copy_regs
+        MOV    DPTR,#IDE_REGS + 38h     ; HOB 0 for a 28-bit command
+        CLR    A
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOVX   @DPTR,A
+        MOV    DPL,#LOW (IDE_REGS + 3Dh)
+        MOVX   @DPTR,A
+        MOV    ata_ret,#2
+        MOV    A,cdb1
+        JNB    ACC.0,ide_check_done     ; extend bit, kept by chs_sat16
+        MOV    A,#80h                   ; device control HOB: read the previous values
+        ACALL  ide_devctl
+        MOV    R7,#3Ch                  ; 8002h..8005h
+        LCALL  rom_ide_read_regs
+        MOV    R3,#10
+        MOV    R2,#4
+        ACALL  ide_copy_regs
+        CLR    A
+        ACALL  ide_devctl
+        MOV    ata_ret,#82h
+ide_check_done:
+        MOV    A,#1
+        MOV    DPTR,#X_SENSE_CODE
+        MOVX   @DPTR,A
+        RET
+
+; Device control register = A
+ide_devctl:
+        MOV    DPTR,#8008h
+        MOVX   @DPTR,A
+        MOV    R7,#01h
+        LJMP   rom_ide_write_regs
+
+; R2 registers from map entry R3 on: IDE_REGS + map = [8000h + (R3 and 7)]
+ide_copy_regs:
+        MOV    A,R3
+        ANL    A,#07h
+        MOV    DPL,A
         MOV    DPH,#80h
         MOVX   A,@DPTR
         MOV    R6,A
@@ -758,16 +816,15 @@ ide_check_reg:
         MOV    A,R6
         MOVX   @DPTR,A
         INC    R3
-        CJNE   R3,#8,ide_check_reg
-        MOV    ata_ret,#2
-        MOV    A,#1
-        MOV    DPTR,#X_SENSE_CODE
-        MOVX   @DPTR,A
+        DJNZ   R2,ide_copy_regs
         RET
 
-; D2H FIS offsets for 8001h..8007h: error, count, LBA 0..2, device, status
+; D2H FIS offsets for 1..7 = 8001h..8007h: error, count, LBA 0..2, device,
+; status; 10..13 = 8002h..8005h with HOB: count 15..8, LBA 24..47
 ide_reg_map:
         DB     33h, 3Ch, 34h, 35h, 36h, 37h, 32h
+        DB     0, 0
+        DB     3Dh, 38h, 39h, 3Ah
 
 ; PIO data-in pass-through with more sectors to come: wait for the drive's
 ; next DRQ and let the engine move 512 more bytes. C = 1: error or no DRQ
