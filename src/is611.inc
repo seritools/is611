@@ -140,6 +140,8 @@ v65                      DATA 65h
 v66                      DATA 66h
 v6A                      DATA 6Ah
 
+wait_cnt                 DATA 77h       ; free in ROM and patch
+
 ; IS611 SFRs (DMA engine; names are guesses)
 SFR_F1                   DATA 0F1h
 DMA_CTRL                 DATA 0F3h

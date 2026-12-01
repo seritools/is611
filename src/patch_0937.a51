@@ -958,7 +958,7 @@ drive_init:
         LCALL  ide_nien_clear
         LJMP   chs_bus_init
 
-; IDENTIFY (R7=ECh) / IDENTIFY PACKET (A1h), 100 ms timeout; R7=AAh ok, 55h timeout
+; IDENTIFY (R7=ECh) / IDENTIFY PACKET (A1h), 31 s timeout; R7=AAh ok, 55h timeout
 sata_identify:
         MOV    v5B,R7
         CLR    A
@@ -985,18 +985,18 @@ sata_identify:
         MOV    DMA_LEN1,#02h
         MOV    DMA_LEN0,A
         MOV    DMA_CH,#41h
-        MOV    v5C,#64h
+        MOV    v5C,#125                 ; 125 x 250 ms: ATA allows 31 s busy
+L_ID_OUTER:
+        MOV    wait_cnt,#250
 L_F6FF:
-        MOV    A,v5C
-        JZ     L_F715
         MOV    DPTR,#X_SATA_BUSY
         MOVX   A,@DPTR
         JNB    ACC.0,L_F715
-        DEC    v5C
-        MOV    R7,#01h
-        MOV    R6,#00h
+        MOV    R7,#1
+        MOV    R6,#0
         LCALL  rom_delay_ms
-        SJMP   L_F6FF
+        DJNZ   wait_cnt,L_F6FF
+        DJNZ   v5C,L_ID_OUTER
 L_F715:
         MOV    A,v5C
         JNZ    L_F71F
@@ -1786,8 +1786,6 @@ L_FE90:
 L_FE97:
         CLR    A
         MOV    v57,A
-        MOV    v59,#01h
-        MOV    v5A,#2Ch
 L_FEA0:
         MOV    A,v57
         CLR    C
@@ -1827,33 +1825,37 @@ L_FEDA:
         CLR    A
         MOV    R7,A
 L_FEDC:
-        LCALL  sata_comreset
-        MOV    R7,v5A
-        MOV    R6,v59
-        LCALL  rom_delay_ms
-        MOV    A,#32h
-        ADD    A,v5A
-        MOV    v5A,A
-        CLR    A
-        ADDC   A,v59
-        MOV    v59,A
-        SETB   C
-        MOV    A,v5A
-        SUBB   A,#0E8h
-        MOV    A,v59
-        SUBB   A,#03h
-        JC     L_FF02
-        MOV    R6,#01h
-        MOV    R7,#18h
-        SJMP   L_FF06
-L_FF02:
-        MOV    R6,v59
-        MOV    R7,v5A
-L_FF06:
-        MOV    v59,R6
-        MOV    v5A,R7
+        LCALL  sata_comreset            ; also sets up 604h/607h, needed for large transfers
+        LCALL  sata_wait_signature
         INC    v57
         SJMP   L_FEA0
+
+; Wait up to 31 s for the drive's signature after COMRESET. Large drives
+; (e.g. 6 TB) take seconds, resetting again too early never lets them finish.
+sata_wait_signature:
+        MOV    v59,#31
+L_SIG_OUTER:
+        MOV    wait_cnt,#100
+L_SIG_POLL:
+        MOV    DPTR,#X_SATA_SIG
+        MOVX   A,@DPTR
+        CPL    A
+        JNZ    L_SIG_DONE
+        INC    DPTR
+        MOVX   A,@DPTR
+        CPL    A
+        JNZ    L_SIG_DONE
+        INC    DPTR
+        MOVX   A,@DPTR
+        CPL    A
+        JNZ    L_SIG_DONE
+        MOV    R7,#10
+        MOV    R6,#0
+        LCALL  rom_delay_ms
+        DJNZ   wait_cnt,L_SIG_POLL
+        DJNZ   v59,L_SIG_OUTER
+L_SIG_DONE:
+        RET
 L_FF0E:
         ORL    dev_flags,#03h
         MOV    R0,#93h
@@ -1922,10 +1924,9 @@ L_FF52:
         MOVX   @DPTR,A
         RET
 L_FF84:
-        MOV    R7,#01h
-        LCALL  sata_comreset
         MOV    v57,#05h
-        LJMP   L_FEA0
+        MOV    R7,#01h
+        LJMP   L_FEDC
 L_FF8F:
         RET
 

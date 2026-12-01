@@ -14,6 +14,11 @@
 - **No IDE wait with only a SATA drive.** The adapter no longer waits for slow IDE drives at
   power-up when only a SATA drive is connected.
 
+## SATA
+
+- **Slow drives come up.** The adapter waits up to 31 s for the drive at power-up. This fixes drives
+  such as HGST HUS726060ALA640 6 TB, that never appeared, as the adapter was resetting too early.
+
 ## Tools
 
 - **One program, `is611`, for Windows and Linux**, with flashing built in. On Linux a udev rule
