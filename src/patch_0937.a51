@@ -701,53 +701,54 @@ drive_init:
         ACALL  ide_nien_clear
         LJMP   chs_bus_init
 
-; IDENTIFY (R7=ECh) / IDENTIFY PACKET (A1h), 31 s timeout; R7=AAh ok, 55h timeout
+; IDENTIFY DEVICE (R7 = ECh) or IDENTIFY PACKET DEVICE (A1h) to the SATA
+; drive; ATA allows 31 s busy, wait that long. C = 1: done
 sata_identify:
-        MOV    v5B,R7
-        LCALL  rom_clr_v62_v66
+        LCALL  rom_clr_v62_v66          ; A = 0
         MOV    R3,A
         MOV    R5,A
-        MOV    R7,v5B
         LCALL  rom_sata_build_h2d_fis
-        MOV    R7,#00h
+        CLR    A
+        MOV    R7,A
         MOV    R6,#02h
-        MOV    R5,#00h
-        MOV    R4,#00h
-        LCALL  rom_sata_set_xfer_len
-        MOV    R5,#14h
-        MOV    R7,#80h
-        LCALL  rom_sata_start_cmd
+        MOV    R5,A
+        MOV    R4,A
+        ACALL  sata_issue
         CLR    A
         MOV    DMA_LEN3,A
         MOV    DMA_LEN2,A
         MOV    DMA_LEN1,#02h
         MOV    DMA_LEN0,A
         MOV    DMA_CH,#41h
-        MOV    v5C,#125                 ; 125 x 250 ms: ATA allows 31 s busy
-L_ID_OUTER:
+        MOV    v5C,#125                 ; x 250 ms
+id_outer:
         MOV    wait_cnt,#250
-L_F6FF:
+id_poll:
         MOV    DPTR,#X_SATA_BUSY
         MOVX   A,@DPTR
-        JNB    ACC.0,L_F715
+        JNB    ACC.0,id_done
         LCALL  rom_delay_1ms
-        DJNZ   wait_cnt,L_F6FF
-        DJNZ   v5C,L_ID_OUTER
-L_F715:
-        MOV    A,v5C
-        JNZ    L_F71F
+        DJNZ   wait_cnt,id_poll
+        DJNZ   v5C,id_outer
         LCALL  rom_wait_dma_done
-        MOV    R7,#55h
+        CLR    C
         RET
-L_F71F:
-        JB     dev_flags.4,L_F72D
+id_done:
+        JB     dev_flags.4,id_udma
         LCALL  rom_sata_parse_capacity
         LCALL  rom_build_inquiry_strings
         LCALL  rom_read_reg900_flags
-L_F72D:
+id_udma:
         LCALL  rom_store_udma_mode
-        MOV    R7,#0AAh
+        SETB   C
         RET
+
+; R4..R7 = transfer length, then send the H2D FIS at 9058h
+sata_issue:
+        LCALL  rom_sata_set_xfer_len
+        MOV    R5,#14h
+        MOV    R7,#80h
+        LJMP   rom_sata_start_cmd
 
 ; Replaces ROM usb_bus_reset
 usb_bus_reset:
@@ -876,7 +877,13 @@ L_FIS_NEXT:
         INC    DPTR
         INC    R3
         DJNZ   R2,L_FIS_BYTE
-        SJMP   L_FIS_SEND
+        CLR    A
+        MOV    R7,A
+        MOV    R6,A
+        MOV    R5,A
+        MOV    R4,A
+        ACALL  sata_issue
+        LJMP   rom_cmd_state_2
 
 ; IRAM address of the CDB byte for H2D FIS bytes 2..15, 0 = leave 0:
 ; command, features, LBA 0..2, device, LBA 3..5, features exp, count,
@@ -886,17 +893,6 @@ FIS_SAT12:
 FIS_SAT16:
         DB     cdb14, cdb4, cdb8, cdb10, cdb12, cdb13, cdb7, cdb9, cdb11, cdb3
         DB     cdb6, cdb5, 0, cdb15
-
-L_FIS_SEND:
-        MOV    R7,#00h
-        MOV    R6,#00h
-        MOV    R5,#00h
-        MOV    R4,#00h
-        LCALL  rom_sata_set_xfer_len
-        MOV    R5,#14h
-        MOV    R7,#80h
-        LCALL  rom_sata_start_cmd
-        LJMP   rom_cmd_state_2
 
 ; Runs before ROM handle_cbw: 4K flag, SAT(12), READ CAPACITY(16)
 cbw_prefilter:
@@ -1453,10 +1449,7 @@ L_FF50:
         MOV    R7,#0ECh
 L_FF52:
         LCALL  sata_identify
-        MOV    v57,R7
-        MOV    A,v57
-        XRL    A,#0AAh
-        JNZ    L_FF84
+        JNC    L_FF84
         MOV    DPTR,#0604h
         MOVX   A,@DPTR
         ORL    A,#02h
