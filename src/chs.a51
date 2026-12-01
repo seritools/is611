@@ -11,6 +11,7 @@ PIO_REQUEST     EQU 1780h       ; bit 7: use mode in bits 0..2, bit 6: apply now
 DEV_TABLE       EQU 1707h       ; ROM drive table, 15 bytes per drive
 DEV_SELECT      EQU 1725h       ; ROM device register value per drive, bit 6 = LBA
 TASKFILE        EQU 1727h       ; ROM taskfile copy 1727h..172Dh for rom_pata_issue_taskfile
+IDE_REGS        EQU X_BUF       ; +32h..+3Ch, past the CBW; survives until REQUEST SENSE
 IDE_CONTROL     EQU 8000h       ; bit 4: wait for IORDY
 IDE_TIMING      EQU 800Ch       ; PIO timing: select at 800Ch, value at 800Dh
 
@@ -434,37 +435,138 @@ chs_div24_next:
         DJNZ   R0,chs_div24_bit
         RET
 
-; IDE drive: only ATA PASS-THROUGH(12) with PIO data-in of one sector
-; (IDENTIFY, SMART READ DATA) goes through, via the ROM's pass-through.
-; Anything else can hang the IDE bus and is rejected.
+; IDE drive, ATA PASS-THROUGH(12/16). Without data: ide_nondata (via
+; cbw_prefilter). PIO data-in of one sector: the ROM's pass-through.
+; Anything else can hang the IDE bus and is rejected. A 16-byte CDB is turned
+; into the 12-byte layout.
 chs_sat_filter:
         MOV    DPTR,#X_CBW_CDB
         MOVX   A,@DPTR
         CJNE   A,#85h,chs_sat_12
-        SJMP   chs_sat_reject
+        ACALL  chs_sat16
+        JC     chs_sat_reject
+        SJMP   chs_sat_check
 chs_sat_12:
         CJNE   A,#0A1h,chs_sat_ret
+chs_sat_check:
         MOV    DPTR,#X_CBW_CDB + 1
         MOVX   A,@DPTR
-        CJNE   A,#4 SHL 1,chs_sat_reject ; protocol 4: PIO data-in
-        MOV    DPTR,#X_BUF + 8          ; CBW data length, LE
+        ANL    A,#1Eh                   ; protocol
+        MOV    R6,#0                    ; non-data: no bytes
+        CJNE   A,#3 SHL 1,chs_sat_pio
+        SJMP   chs_sat_len
+chs_sat_pio:
+        CJNE   A,#4 SHL 1,chs_sat_reject
+        MOV    DPTR,#X_CBW_CDB + 4      ; count
+        MOVX   A,@DPTR
+        CJNE   A,#1,chs_sat_reject      ; one sector
+        MOV    R6,A
+chs_sat_len:
+        ; CBW data length (LE at 808h) must be count x 512
+        MOV    DPTR,#X_BUF + 8
         MOVX   A,@DPTR
         JNZ    chs_sat_reject
         INC    DPTR
+        MOV    A,R6
+        ADD    A,R6
+        MOV    R5,A
         MOVX   A,@DPTR
-        CJNE   A,#02h,chs_sat_reject
+        XRL    A,R5
+        JNZ    chs_sat_reject
         INC    DPTR
+        CLR    A
+        RLC    A
+        MOV    R5,A
         MOVX   A,@DPTR
+        XRL    A,R5
         JNZ    chs_sat_reject
         INC    DPTR
         MOVX   A,@DPTR
-        JZ     chs_sat_regs
+        JNZ    chs_sat_reject
+        MOV    A,R6
+        JNZ    chs_sat_regs
+        RET
 chs_sat_reject:
         MOV    DPTR,#X_CBW_CDB
         MOV    A,#0FFh                  ; unknown opcode, the ROM fails it
         MOVX   @DPTR,A
 chs_sat_ret:
         RET
+
+; ATA PASS-THROUGH(16): with the extend bit, write its HOB registers
+; (features, count, LBA 24..47) to the drive now; the command's own register
+; writes then make them the "previous" values a 48-bit command uses. Then
+; rewrite the CDB as ATA PASS-THROUGH(12). C = 1: more than 255 sectors
+chs_sat16:
+        MOV    DPTR,#X_CBW_CDB + 5      ; count 15..8
+        MOVX   A,@DPTR
+        SETB   C
+        JNZ    chs_sat_ret
+        MOV    DPL,#LOW (X_CBW_CDB + 1)
+        MOVX   A,@DPTR
+        JNB    ACC.0,chs_sat16_cdb
+        MOV    R2,#3                    ; CDB 3, 5, 7, 9, 11
+        MOV    R3,#LOW (TASKFILE + 1)
+chs_sat16_hob:
+        MOV    A,R2
+        ADD    A,#LOW X_CBW_CDB
+        MOV    DPL,A
+        MOV    DPH,#HIGH X_CBW_CDB
+        MOVX   A,@DPTR
+        MOV    DPL,R3
+        MOV    DPH,#HIGH TASKFILE
+        MOVX   @DPTR,A
+        INC    R2
+        INC    R2
+        INC    R3
+        CJNE   R3,#LOW (TASKFILE + 6),chs_sat16_hob
+        ACALL  chs_select
+        MOV    R7,#3Eh                  ; 8001h..8005h
+        LCALL  rom_pata_issue_taskfile
+chs_sat16_cdb:
+        ; in place, every byte moves down: A1, 1, 2, 4, 6, 8, 10, 12, 13, 14, 0, 15
+        MOV    R3,#3
+chs_sat16_byte:
+        MOV    A,R3
+        ADD    A,#LOW (chs_sat16_map - 3 - ($ + 3))
+        MOVC   A,@A+PC
+        ADD    A,#LOW X_CBW_CDB
+        MOV    DPL,A
+        MOV    DPH,#HIGH X_CBW_CDB
+        MOVX   A,@DPTR
+        MOV    R6,A
+        MOV    A,R3
+        ADD    A,#LOW X_CBW_CDB
+        MOV    DPL,A
+        MOV    A,R6
+        MOVX   @DPTR,A
+        INC    R3
+        CJNE   R3,#12,chs_sat16_byte
+        MOV    DPL,#LOW (X_CBW_CDB + 10)
+        CLR    A
+        MOVX   @DPTR,A
+        MOV    DPL,#LOW (X_CBW_CDB + 1)
+        MOVX   A,@DPTR
+        ANL    A,#0FEh                  ; no extend bit in the 12-byte form
+        MOVX   @DPTR,A
+        MOV    DPL,#LOW X_CBW_CDB
+        MOV    A,#0A1h
+        MOVX   @DPTR,A
+        CLR    C
+        RET
+
+chs_sat16_map:
+        DB     4, 6, 8, 10, 12, 13, 14, 10, 15  ; sources for bytes 3..11, 10 is cleared after
+
+; Select drive chs_dev with its device register value
+chs_select:
+        MOV    A,chs_dev
+        ADD    A,#LOW DEV_SELECT
+        MOV    DPL,A
+        MOV    DPH,#HIGH DEV_SELECT
+        MOVX   A,@DPTR
+        MOV    R7,A
+        LJMP   rom_ide_select_device
 
 ; The ROM's IDE pass-through takes LBA and count from 20Ch..20Fh and leaves
 ; out the drive select and features: set them from the SAT(12) CDB
@@ -496,9 +598,16 @@ chs_sat_regs:
 ;------------------------------------------------------------------------------
 
 ; REQUEST SENSE after an ATA PASS-THROUGH with CK_COND (e.g. SMART RETURN
-; STATUS): fixed format sense with the drive's D2H registers (9030h..), as
-; Linux libata builds it. RECOVERED ERROR, 00/1D: ATA information available.
+; STATUS) or an IDE error: fixed format sense with the drive's registers, as
+; Linux libata builds it. RECOVERED ERROR (ABORTED COMMAND on ERR), 00/1D:
+; ATA information available.
 ata_request_sense:
+        MOV    A,ata_ret
+        MOV    R2,#HIGH 9030h           ; 1: SATA D2H FIS
+        DEC    A
+        JZ     ata_sense_sata
+        MOV    R2,#HIGH IDE_REGS        ; 2: IDE registers saved by ide_nondata
+ata_sense_sata:
         MOV    ata_ret,#0
         LCALL  parse_cbw
         MOV    DPTR,#X_BUF
@@ -513,7 +622,7 @@ ata_sense_byte:
 ata_sense_cmp:
         JC     ata_sense_store          ; below 30h: constant
         MOV    DPL,A
-        MOV    DPH,#90h
+        MOV    DPH,R2
         MOVX   A,@DPTR
 ata_sense_store:
         MOV    B,A
@@ -525,11 +634,19 @@ ata_sense_store:
         MOVX   @DPTR,A
         INC    R3
         CJNE   R3,#17,ata_sense_byte
+        MOV    DPTR,#X_BUF + 4          ; status
+        MOVX   A,@DPTR
+        JNB    ACC.0,ata_sense_send
+        MOV    DPL,#LOW (X_BUF + 2)
+        MOV    A,#0Bh                   ; ERR: ABORTED COMMAND
+        MOVX   @DPTR,A
+ata_sense_send:
         LCALL  rom_request_sense_send
         LCALL  rom_sense_clear
         LJMP   csw_next_state
 
-; Sense bytes 1..17: constants, or 9030h + n for the D2H FIS registers
+; Sense bytes 1..17: constants, or offset n of the D2H FIS (9030h) or its
+; IDE copy (IDE_REGS)
 ata_sense_map:
         DB     0, 01h                   ; RECOVERED ERROR
         DB     33h, 32h, 37h, 3Ch       ; error, status, device, count
@@ -537,6 +654,77 @@ ata_sense_map:
         DB     34h, 35h, 36h            ; LBA low, mid, high
         DB     0, 1Dh                   ; ASC/ASCQ
         DB     0, 0, 0, 0
+
+;------------------------------------------------------------------------------
+; ATA pass-through on IDE
+;------------------------------------------------------------------------------
+
+; Without data (12-byte layout by now): send the taskfile, wait up to 35 s,
+; keep the registers. CHECK CONDITION with them on CK_COND or ERR.
+ide_nondata:
+        MOV    DPTR,#TASKFILE
+        MOV    R0,#cdb9                 ; command
+        ACALL  ide_tf_byte
+        MOV    R0,#cdb3                 ; features, count, LBA 0..2
+ide_nondata_tf:
+        ACALL  ide_tf_byte
+        INC    R0
+        CJNE   R0,#cdb8,ide_nondata_tf
+        MOV    A,chs_dev
+        SWAP   A
+        ORL    A,#0A0h
+        MOV    R3,A
+        MOV    A,cdb8
+        ANL    A,#4Fh
+        ORL    A,R3
+        MOVX   @DPTR,A                  ; device
+        ACALL  chs_select
+        MOV    R7,#0FEh                 ; 8001h..8007h
+        LCALL  rom_pata_issue_taskfile
+        LCALL  rom_ide_wait
+        MOV    R7,#0FEh
+        LCALL  rom_ide_read_regs
+        ; 8001h..8007h to IDE_REGS in the D2H FIS layout
+        MOV    R3,#1
+ide_nondata_reg:
+        MOV    DPL,R3
+        MOV    DPH,#80h
+        MOVX   A,@DPTR
+        MOV    R6,A
+        MOV    A,R3
+        ADD    A,#LOW (ide_reg_map - 1 - ($ + 3))
+        MOVC   A,@A+PC
+        MOV    DPL,A
+        MOV    DPH,#HIGH IDE_REGS
+        MOV    A,R6
+        MOVX   @DPTR,A
+        INC    R3
+        CJNE   R3,#8,ide_nondata_reg
+        MOV    A,R6                     ; status
+        RRC    A                        ; C = ERR
+        MOV    A,cdb2
+        ANL    A,#20h                   ; CK_COND
+        JC     ide_nondata_check
+        JZ     ide_nondata_good
+ide_nondata_check:
+        MOV    ata_ret,#2
+        MOV    A,#1                     ; CHECK CONDITION
+ide_nondata_good:
+        MOV    DPTR,#X_SENSE_CODE
+        MOVX   @DPTR,A
+        LCALL  rom_residue_zero
+        LJMP   csw_next_state
+
+; @DPTR++ = @R0
+ide_tf_byte:
+        MOV    A,@R0
+        MOVX   @DPTR,A
+        INC    DPTR
+        RET
+
+; D2H FIS offsets for 8001h..8007h: error, count, LBA 0..2, device, status
+ide_reg_map:
+        DB     33h, 3Ch, 34h, 35h, 36h, 37h, 32h
 
 ;------------------------------------------------------------------------------
 ; Read/write

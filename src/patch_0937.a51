@@ -935,6 +935,12 @@ prefilter_sat:
         JB     dev_flags.4,to_handle_cbw ; ATAPI
         AJMP   sat_nondata_sata
 prefilter_ide:
+        CJNE   A,#2,$+3
+        JC     prefilter_other
+        CJNE   A,#4,$+3
+        JNC    prefilter_other
+        LJMP   ide_nondata              ; 2, 3: IDE master, slave
+prefilter_other:
         MOV    DPTR,#X_CBW_FLAGS
         MOVX   A,@DPTR
         ORL    A,#80h
@@ -1322,7 +1328,7 @@ si_retry:
         CJNE   A,#8,$+3
         JNC    si_ret
 si_try:
-        ACALL  sata_sig
+        LCALL  sata_sig
         JNZ    si_found
         ; COMRESET, at Gen1 from the 6th try unless retrying until found
         MOV    R7,#0
@@ -1392,7 +1398,7 @@ sata_wait_signature:
 sig_outer:
         MOV    wait_cnt,#100
 sig_poll:
-        ACALL  sata_sig
+        LCALL  sata_sig
         JNZ    sig_done
         MOV    R7,#10
         LCALL  rom_delay_r7
