@@ -1,11 +1,17 @@
-; Innostor IS611 firmware overlay 09.37 (611ExFW_09_37.BIN), rebuilt as source.
-; Same code as the official image, minus dead code. Helpers that also exist
-; byte-identical in the mask ROM (Keil runtime and small accessors) are
-; called there instead (rom_* in is611.inc).
+; Innostor IS611 firmware overlay, based on 09.37 (611ExFW_09_37.BIN).
+; 0937's Keil C output is rewritten by hand for size. Code that the mask ROM
+; also contains (Keil runtime, accessors, fragments ending in RET) is called
+; there (rom_* in is611.inc). chs.a51 adds CHS addressing for old IDE drives.
 ;
-; The mask ROM calls slot n through the big-endian vector at F000h+2n when
-; bit n of the hook mask (settings AEh:AFh, copied from the footer) is set.
-; Labels L_xxxx keep the original address for cross-reference with the IDB.
+; The ROM maps the overlay at code F000h and calls slot n through the
+; big-endian vector at F000h+2n when bit n of the hook mask (settings
+; AEh:AFh, copied from the footer) is set. Used here:
+;   2  storage_init     SATA detection and IDENTIFY
+;   13 power_mode_set   active/idle clocking
+;   14 gpio_led_stub    LED calls ignored
+;   15 main_loop        replaces the ROM main loop
+; L_xxxx labels keep their 0937 address (ida/is611_rom_0937.bin.i64).
+; After editing, `is611-dev relax` picks the short call/jump forms.
 
 $INCLUDE(is611.inc)
 
@@ -239,7 +245,7 @@ st_data_more:
         JZ     st_ide_ret
         MOV    A,cbw_flags
         JNB    ACC.7,st_ide_ret
-        LCALL  rom_h_6B27
+        LCALL  rom_halt_bulk_in
         MOV    DPTR,#X_CMD_STATE
         AJMP   state_1
 st_data_end:
@@ -545,10 +551,10 @@ pio_in_ep:
         ORL    A,#08h
         MOVX   @DPTR,A
         LCALL  rom_usb_wait_ep_ready
-        LCALL  rom_h_6B4B_x8028
+        LCALL  rom_ide_8028_set1
         SJMP   pio_rest
 pio_in_over:
-        LCALL  rom_h_6B4B_x8028
+        LCALL  rom_ide_8028_set1
         ACALL  short_delay
         LCALL  rom_wait_dma_done
         LCALL  rom_residue_zero
@@ -558,7 +564,7 @@ pio_in_err:
         LCALL  rom_ide_read_regs
 pio_in_none:
         ACALL  pata_dma_abort_all
-        LCALL  rom_h_6B27
+        LCALL  rom_halt_bulk_in
 pio_rest:
         ACALL  residue_add_rest
         SJMP   pio_fail
@@ -591,7 +597,7 @@ pio_out:
         MOVX   A,@DPTR
         JB     ACC.7,pio_out_err
 pio_out_halt:
-        LCALL  rom_h_6A81
+        LCALL  rom_halt_bulk_out
 pio_out_err:
         LCALL  rom_set_1706_bit5
         SJMP   pio_out_status
@@ -973,7 +979,7 @@ flush_all_drives:
         LCALL  rom_flush_cache
         MOV    A,v54
         JZ     flush_ide
-        LCALL  rom_h_6B3A               ; SATA STANDBY IMMEDIATE
+        LCALL  rom_sata_standby               ; SATA STANDBY IMMEDIATE
 flush_ide:
         MOV    v55,#0
 flush_ide_drive:
@@ -1010,7 +1016,7 @@ pata_dma_abort_all:
         LCALL  rom_pata_dma_abort
         LCALL  rom_wait_dma_done
         LCALL  rom_usb_bulk_rearm
-        LJMP   rom_h_6B4B_x8028
+        LJMP   rom_ide_8028_set1
 
 IF RC16_4K
 ; READ CAPACITY(16) for SATA, block size 4096 in 4K mode (ROM always says 512)
@@ -1038,7 +1044,7 @@ L_F9F5:
         MOV    A,cdb9
         JZ     L_FA1F
 L_FA19:
-        LCALL  rom_h_6B27
+        LCALL  rom_halt_bulk_in
         MOV    R7,#01h
         RET
 L_FA1F:
@@ -1116,7 +1122,7 @@ L_FA9A:
         ORL    A,R7
         JZ     L_FAAE
         LCALL  rom_usb_wait_ep_ready
-        LCALL  rom_h_6B27
+        LCALL  rom_halt_bulk_in
 L_FAAE:
         MOV    R7,#00h
         RET

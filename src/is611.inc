@@ -46,10 +46,10 @@ rom_usb_ep_halted        CODE 6876h
 rom_usb_bulk_rearm       CODE 68F2h
 rom_set_sense            CODE 6932h
 rom_pata_any_drive       CODE 69D1h
-rom_h_6A81               CODE 6A81h
-rom_h_6B27               CODE 6B27h
-rom_h_6B3A               CODE 6B3Ah
-rom_h_6B4B_x8028         CODE 6B4Bh
+rom_halt_bulk_out        CODE 6A81h     ; endpoint block + 63h = 8, host must clear the halt
+rom_halt_bulk_in         CODE 6B27h     ; endpoint block + 41h = 8, host must clear the halt
+rom_sata_standby         CODE 6B3Ah     ; STANDBY IMMEDIATE if dev_flags.0
+rom_ide_8028_set1        CODE 6B4Bh     ; [8028h] |= 2
 
 
 ; ROM helpers that are byte-identical to helpers in the 0937 overlay
@@ -107,12 +107,14 @@ rom_ep_base              CODE 2B3Eh     ; R0 = 8Eh, R6 = [8Dh], A = [8Eh]
 rom_residue_zero         CODE 5B1Ch     ; [17A1h] = 0 (32 bit), A = 0
 rom_anl7f_pulse_402      CODE 2AF6h     ; @DPTR &= 7Fh, [402h] = 5 then 0
 
-; IRAM
-usb_evt                 DATA 20h
-sys_flags                DATA 21h
-dev_flags                DATA 22h
+; IRAM. Bits named where the code shows what they do.
+usb_evt                  DATA 20h       ; 0 setup packet, 1 bus reset, 3 suspend (USB 2),
+                                        ; 4 bulk-out data (CBW), 5 suspend (USB 3)
+sys_flags                DATA 21h       ; 0 configured, 3 invalid CBW
+dev_flags                DATA 22h       ; 0 drive present, 3 active power mode, 4 SATA ATAPI,
+                                        ; 5 SATA command error, 6 spun down by the idle timer
 hw_flags                 DATA 23h
-opt_flags                DATA 2Ch
+opt_flags                DATA 2Ch       ; 1 SATA drive identified, 4 resumed from suspend
 cbw_len_b3               DATA 31h
 cbw_len_b2               DATA 32h
 cbw_len_b1               DATA 33h
@@ -167,6 +169,9 @@ v65                      DATA 65h
 v66                      DATA 66h
 v6A                      DATA 6Ah
 
+; Indirect only: 92h bit 2 4K sector emulation; 93h bit 2 connected at USB 3;
+; 94h bit 4 data phase running, bit 0 SATA, bits 1..2 IDE.
+; XDATA 1705h bit 7 ATA pass-through; 1706h bit 0 PIO pending, bit 5 PIO error.
 ata_ret                  DATA 76h       ; free in ROM and patch
 wait_cnt                 DATA 77h       ; free in ROM and patch
 
