@@ -1187,7 +1187,7 @@ ENDIF
 L_F883:
         LCALL  parse_cbw
         LCALL  rom_cmp_cbwlen_zero
-        JNZ    L_F8A6
+        JNZ    to_handle_cbw            ; with data: the ROM's pass-through
         LCALL  rom_cur_dev_type
         CJNE   A,#01h,L_F89C
         MOV    A,dev_flags
@@ -1201,72 +1201,6 @@ L_F89C:
         ORL    A,#80h
         MOVX   @DPTR,A
         LJMP   rom_handle_cbw
-L_F8A6:
-        CLR    A
-        MOV    R0,#94h
-        MOV    @R0,A
-        LCALL  rom_cur_dev_type
-        CJNE   A,#02h,L_F8B6
-        MOV    R0,#94h
-        MOV    @R0,#02h
-        SJMP   L_F8C3
-L_F8B6:
-        LCALL  rom_cur_dev_type
-        CJNE   A,#03h,L_F8C3
-        MOV    R0,#94h
-        MOV    @R0,#04h
-        ORL    cdb8,#10h
-L_F8C3:
-        MOV    R0,#94h
-        MOV    A,@R0
-        ANL    A,#06h
-        JZ     to_handle_cbw
-        MOV    DPTR,#1706h
-        MOVX   A,@DPTR
-        ANL    A,#0FEh
-        MOVX   @DPTR,A
-        MOVX   A,@DPTR
-        ANL    A,#0DFh
-        MOVX   @DPTR,A
-        MOV    R7,cbw_len_b0
-        MOV    R6,cbw_len_b1
-        MOV    R5,cbw_len_b2
-        MOV    R4,cbw_len_b3
-        LCALL  rom_st32_residue
-        MOV    DPTR,#020Fh
-        MOV    A,cdb5
-        MOVX   @DPTR,A
-        MOV    DPTR,#020Eh
-        MOV    A,cdb6
-        MOVX   @DPTR,A
-        MOV    DPTR,#020Dh
-        MOV    A,cdb7
-        MOVX   @DPTR,A
-        MOV    DPTR,#8001h
-        MOV    A,cdb3
-        MOVX   @DPTR,A
-        MOV    R7,#02h
-        LCALL  rom_ide_write_regs
-        MOV    R7,#01h
-        LCALL  rom_pata_rw_cmd
-        MOV    A,R7
-        JNB    ACC.0,L_F91E
-        MOV    DPTR,#X_SENSE_CODE
-        MOV    A,#02h
-        MOVX   @DPTR,A
-        LCALL  rom_cmp_cbwlen_zero
-        JNZ    L_F916
-        MOV    DPTR,#X_CMD_STATE
-        SJMP   L_F945
-L_F916:
-        LCALL  rom_h_6B27
-        MOV    DPTR,#X_CMD_STATE
-        SJMP   L_F941
-L_F91E:
-        MOV    DPTR,#X_CMD_STATE
-        MOV    A,#02h
-        MOVX   @DPTR,A
-        RET
 IF RC16_4K
 L_F927:
         LCALL  parse_cbw

@@ -450,8 +450,8 @@ chs_div24_next:
         RET
 
 ; IDE drive: only ATA PASS-THROUGH(12) with PIO data-in of one sector
-; (IDENTIFY, SMART READ DATA) goes through, anything else can hang the IDE
-; bus and is rejected. 0937's IDE path only knows the SAT(12) layout.
+; (IDENTIFY, SMART READ DATA) goes through, via the ROM's pass-through.
+; Anything else can hang the IDE bus and is rejected.
 chs_sat_filter:
         MOV    DPTR,#X_CBW_CDB
         MOVX   A,@DPTR
@@ -473,13 +473,38 @@ chs_sat_12:
         JNZ    chs_sat_reject
         INC    DPTR
         MOVX   A,@DPTR
-        JZ     chs_sat_ret
+        JZ     chs_sat_regs
 chs_sat_reject:
         MOV    DPTR,#X_CBW_CDB
         MOV    A,#0FFh                  ; unknown opcode, the ROM fails it
         MOVX   @DPTR,A
 chs_sat_ret:
         RET
+
+; The ROM's IDE pass-through takes LBA and count from 20Ch..20Fh and leaves
+; out the drive select and features: set them from the SAT(12) CDB
+chs_sat_regs:
+        MOV    DPTR,#X_CBW_CDB + 4
+        LCALL  rom_ld32_dptr_a          ; R4 count, R5 LBA low, R6 mid, A high
+        XCH    A,R5
+        MOV    R7,A
+        MOV    DPTR,#020Ch
+        LCALL  rom_c_lstxdata           ; 20Ch count, 20Dh high, 20Eh mid, 20Fh low
+        MOV    DPTR,#X_CBW_CDB + 8
+        MOVX   A,@DPTR
+        ANL    A,#4Fh
+        ORL    A,#0A0h
+        MOV    R3,A
+        MOV    A,chs_dev
+        SWAP   A
+        ORL    A,R3                     ; drive select bit
+        MOVX   @DPTR,A
+        MOV    DPTR,#X_CBW_CDB + 3
+        MOVX   A,@DPTR
+        MOV    DPTR,#TASKFILE + 1       ; features
+        MOVX   @DPTR,A
+        MOV    R7,#02h
+        LJMP   rom_pata_issue_taskfile
 
 ;------------------------------------------------------------------------------
 ; ATA status return
