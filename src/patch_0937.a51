@@ -283,9 +283,7 @@ L_F255:
         LCALL  power_mode_set
         SJMP   L_F273
 L_F264:
-        MOV    DPTR,#X_RESIDUE
-        LCALL  rom_zero3
-        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
+        LCALL  rom_residue_zero
         MOV    A,ata_ret                ; 1: CHECK CONDITION, sense from ata_request_sense
         MOV    DPTR,#X_SENSE_CODE
         MOVX   @DPTR,A
@@ -613,9 +611,7 @@ pio_in_over:
         LCALL  rom_h_6B4B_x8028
         ACALL  short_delay
         LCALL  rom_wait_dma_done
-        MOV    DPTR,#X_RESIDUE
-        LCALL  rom_zero3
-        MOVX   @DPTR,A                  ; 32-bit zero, A = 0
+        LCALL  rom_residue_zero
         SJMP   pio_fail
 pio_in_err:
         MOV    R7,#02h
@@ -1385,7 +1381,7 @@ L_FE36:
         JZ     L_FE97
         ADD    A,#02h
         JZ     L_FE47
-        AJMP   L_FF8F
+        LJMP   L_FF8F
 L_FE47:
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR

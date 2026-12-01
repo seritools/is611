@@ -103,6 +103,7 @@ rom_dev_select_r7        CODE 3BD5h     ; A = [1725h + R7]
 rom_ld32b_residue        CODE 3B1Ch     ; R0..R3 = [17A1h], big endian
 rom_sysctl_set5          CODE 5C9Ah     ; [100h] |= 20h
 rom_h2d_fis_header       CODE 3D69h     ; [9058h] = 27h, [9059h] = 80h, DPTR = 9059h
+rom_residue_zero         CODE 5B1Ch     ; [17A1h] = 0 (32 bit), A = 0
 rom_anl7f_pulse_402      CODE 2AF6h     ; @DPTR &= 7Fh, [402h] = 5 then 0
 
 ; IRAM
