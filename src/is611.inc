@@ -154,7 +154,6 @@ DMA_CH                   DATA 0FBh
 
 ; XDATA registers and firmware variables
 X_SYSCTL                 EQU  0100h
-X_GPIO180                EQU  0180h
 X_SATA_PHY               EQU  0718h
 X_SATA_SIG               EQU  0725h
 X_SATA_SSTATUS           EQU  0728h

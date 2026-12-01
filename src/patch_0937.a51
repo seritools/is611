@@ -36,10 +36,6 @@ main_loop:
         MOVX   @DPTR,A
         INC    DPTR
         MOVX   @DPTR,A
-        MOV    DPTR,#X_GPIO180
-        MOVX   A,@DPTR
-        ANL    A,#0BFh
-        MOVX   @DPTR,A
         MOV    DPTR,#0105h
         MOVX   A,@DPTR
         ORL    A,#80h
@@ -176,21 +172,13 @@ L_F125:
         JNB    ACC.0,L_F14A
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
-        MOV    DPTR,#X_GPIO180
+        MOV    R0,#93h                  ; bit 2: connected at USB 3, see usb_suspend
         JNB    ACC.7,L_F140
-        MOVX   A,@DPTR
-        ORL    A,#40h
-        MOVX   @DPTR,A
-        MOV    R0,#93h
         MOV    A,@R0
         ORL    A,#04h
         MOV    @R0,A
         SJMP   L_F14A
 L_F140:
-        MOVX   A,@DPTR
-        ANL    A,#0BFh
-        MOVX   @DPTR,A
-        MOV    R0,#93h
         MOV    A,@R0
         ANL    A,#0FBh
         MOV    @R0,A
@@ -577,10 +565,6 @@ L_F3E7:
         JNB    ACC.6,L_F3FA
         LCALL  rom_sata_link_reinit
 L_F3FA:
-        MOV    DPTR,#X_GPIO180
-        MOVX   A,@DPTR
-        ANL    A,#0BFh
-        MOVX   @DPTR,A
 L_F401:
         MOV    DPTR,#X_IDLE_LIMIT
         LCALL  rom_ld32_dptr
