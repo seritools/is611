@@ -1,4 +1,4 @@
-//! Commands for the IDE hard disk behind the adapter
+//! Commands for the drives behind the adapter
 
 use std::collections::BTreeMap;
 use std::thread::sleep;
@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::adapter::{Adapter, DEV_SELECT, DEV_TABLE, GEOMETRY, IDE_CONTROL, LUN_TYPE, PIO_REQUEST, UDMA_MODE};
+use crate::adapter::{Adapter, DEV_SELECT, DEV_TABLE, GEOMETRY, IDE_CONTROL, LUN_TYPE, PIO_REQUEST, SSTATUS, UDMA_MODE};
 use crate::identify::{self as id, word};
 use crate::os::{self, DiskId, disk_label};
 use crate::{Mode, confirm};
@@ -46,11 +46,6 @@ pub fn this_drive(a: &Adapter, found: &[Drive]) -> Result<Option<Drive>> {
     Ok(found.iter().find(|d| d.index == index).copied())
 }
 
-/// IDENTIFY data, only with the patch that passes it on right
-fn identify_checked(a: &Adapter) -> Result<Option<Vec<u8>>> {
-    Ok(if a.patch_matches()? { a.identify() } else { None })
-}
-
 fn line(label: &str, value: impl std::fmt::Display) {
     println!("{label:19}{value}");
 }
@@ -88,13 +83,9 @@ fn geometry_text(a: &Adapter, drive: Drive, data: Option<&[u8]>) -> Result<Strin
 }
 
 pub fn show(a: &Adapter, found: &[Drive], drive: Drive) -> Result<()> {
-    line("Drive:", a.name()?);
-
-    let patched = a.patch_matches()?;
-    let data = if patched { a.identify() } else { None };
-    if !patched {
-        line("IDENTIFY:", "needs the patch from this package on the adapter");
-    } else if data.is_none() {
+    let data = a.identify();
+    line("Drive:", model(a, data.as_deref())?);
+    if data.is_none() {
         line("IDENTIFY:", "no answer from the drive");
     }
     let data = data.as_deref();
@@ -134,6 +125,51 @@ pub fn show(a: &Adapter, found: &[Drive], drive: Drive) -> Result<()> {
         line("PIO cycle:", id::cycle_text(d));
         line("Features:", id::features_text(d));
     }
+    Ok(())
+}
+
+/// The model from IDENTIFY; the ROM's INQUIRY can carry another drive's
+/// (it refreshes its copy only for IDE drives)
+fn model(a: &Adapter, data: Option<&[u8]>) -> Result<String> {
+    match data {
+        Some(d) => Ok(id::string(d, 27, 46)),
+        None => a.name(),
+    }
+}
+
+/// True if this disk is the SATA drive
+pub fn is_sata(a: &Adapter) -> Result<bool> {
+    Ok(a.peek1(LUN_TYPE)? == 1)
+}
+
+/// Overview of the SATA drive; the CHS and transfer mode settings are IDE only
+pub fn show_sata(a: &Adapter) -> Result<()> {
+    let data = a.identify();
+    line("Drive:", model(a, data.as_deref())?);
+    let Some(data) = data else {
+        line("IDENTIFY:", "no answer from the drive");
+        return Ok(());
+    };
+    let d = &data[..];
+
+    line("Firmware:", id::string(d, 23, 26));
+    line("Serial:", id::string(d, 10, 19));
+    line("ATA version:", id::version_text(d));
+    line("Connected to:", format!("SATA, link at {}", id::link_text(a.peek1(SSTATUS)?)));
+    if let Some(sata) = id::sata_text(d) {
+        line("SATA speeds:", sata);
+    }
+
+    let mut size = id::lba_size_text(d);
+    if let Some(physical) = id::physical_sector_text(d) {
+        size += &format!(", {physical}");
+    }
+    line("Size:", size);
+    if let Some(rotation) = id::rotation_text(d) {
+        line("Rotation:", rotation);
+    }
+    line("Features:", id::features_text(d));
+    line("", id::sata_features_text(d));
     Ok(())
 }
 
@@ -196,20 +232,16 @@ fn set_dma(a: &Adapter, index: usize, udma: Option<u8>) -> Result<bool> {
 }
 
 /// IDENTIFY data for a command that changes a setting, None after telling why
-fn identify_for_setting(a: &Adapter) -> Result<Option<Vec<u8>>> {
-    if !a.patch_matches()? {
-        println!("Needs the patch from this package on the adapter.");
-        return Ok(None);
-    }
+fn identify_for_setting(a: &Adapter) -> Option<Vec<u8>> {
     let data = a.identify();
     if data.is_none() {
         println!("No IDENTIFY answer from the drive.");
     }
-    Ok(data)
+    data
 }
 
 pub fn set_mode(a: &Adapter, found: &[Drive], drive: Drive, mode: &Mode) -> Result<i32> {
-    let Some(data) = identify_for_setting(a)? else { return Ok(1) };
+    let Some(data) = identify_for_setting(a) else { return Ok(1) };
     let supported = id::udma_modes(&data);
 
     match *mode {
@@ -239,7 +271,7 @@ pub fn set_mode(a: &Adapter, found: &[Drive], drive: Drive, mode: &Mode) -> Resu
     }
 
     println!("Transfer mode set.");
-    let data = identify_checked(a)?;
+    let data = a.identify();
     let table = a.peek(DEV_TABLE, 30)?;
     line("Current Mode:", current_mode(a, found, drive.index, data.as_deref(), &table)?);
     Ok(0)
@@ -249,7 +281,7 @@ pub fn set_mode(a: &Adapter, found: &[Drive], drive: Drive, mode: &Mode) -> Resu
 /// drive supports. The adapter only turns block mode on by itself when the
 /// drive comes up with a block size already set
 pub fn set_block(a: &Adapter, drive: Drive, count: Option<u8>) -> Result<i32> {
-    let Some(data) = identify_for_setting(a)? else { return Ok(1) };
+    let Some(data) = identify_for_setting(a) else { return Ok(1) };
 
     // Word 47: most sectors per block, 0 = no block mode
     let most = (word(&data, 47) & 0xFF) as u8;
@@ -363,9 +395,17 @@ pub fn confirm_geometry(a: &Adapter, drive: Drive, c: u32, h: u8, s: u8) -> Resu
 /// it is tried again then
 fn monitor_show(id: &DiskId) -> bool {
     let Ok(a) = Adapter::open(id) else { return false };
-    let Ok(found) = drives(&a) else { return false };
-    let Ok(Some(drive)) = this_drive(&a, &found) else { return false };
-    if show(&a, &found, drive).is_err() {
+    if !a.patch_matches().unwrap_or(false) {
+        return false;
+    }
+    let result = if is_sata(&a).unwrap_or(false) {
+        show_sata(&a)
+    } else {
+        let Ok(found) = drives(&a) else { return false };
+        let Ok(Some(drive)) = this_drive(&a, &found) else { return false };
+        show(&a, &found, drive)
+    };
+    if result.is_err() {
         println!("The adapter stopped answering.");
     }
     true

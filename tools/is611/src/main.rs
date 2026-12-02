@@ -41,36 +41,37 @@ struct Cli {
 }
 
 const AFTER_HELP: &str = "\
-Without a command the drive is shown: what it reports, geometry and transfer mode.
+Without a command the drive is shown: what it reports, and for IDE drives the geometry and transfer mode.
 
-Each drive on the adapter (SATA, IDE master, IDE slave) is its own disk; the commands work on the IDE drive behind the disk you give.
+Each drive on the adapter (SATA, IDE master, IDE slave) is its own disk; the commands work on the drive behind the disk you give.
 The settings are lost when the adapter loses power or is reset!";
 
 #[derive(Subcommand)]
 enum Command {
-    /// Measure the read speed
+    /// Measure the read speed (disk only)
     Bench,
-    /// Find the geometry with test reads, then set it
+    /// Find the geometry with test reads, then set it (IDE CHS drives only)
     Probe,
-    /// Set this geometry, for example 615/4/17
+    /// Set this geometry, for example 615/4/17 (IDE CHS drives only)
     Chs {
         #[arg(value_parser = parse_geometry)]
         geometry: (u32, u8, u8),
     },
-    /// Set the transfer mode
+    /// Set the transfer mode (IDE only)
     Mode {
         #[command(subcommand)]
         mode: Mode,
     },
     /// Turn block mode on, with this many sectors per command (the most the
-    /// drive supports without a number)
+    /// drive supports without a number; IDE only)
     Block {
         #[arg(value_parser = clap::value_parser!(u8).range(2..=128))]
         sectors: Option<u8>,
     },
-    /// Reset the adapter, back to its own choices
+    /// Reset the adapter, back to its own choices (not through an optical drive)
     Reset,
-    /// Back up the flash, then write the settings and the patch (or a backup)
+    /// Back up the flash, then write the settings and the patch, or a backup
+    /// (not through an optical drive)
     Flash {
         /// Settings sector, for example out/settings_0937.bin
         #[arg(required_unless_present = "restore")]
@@ -220,6 +221,22 @@ fn run(cli: Cli) -> Result<i32> {
         a.reset();
         println!("Adapter reset, please wait a few seconds...");
         return Ok(0);
+    }
+
+    if !a.patch_matches()? {
+        println!("The adapter doesn't run the firmware from this package, flash it first.");
+        return Ok(1);
+    }
+
+    if drive::is_sata(&a)? {
+        return match cli.command {
+            None => drive::show_sata(&a).map(|_| 0),
+            Some(Command::Bench) => drive::bench(&a),
+            _ => {
+                println!("{} is the SATA drive, this command is for IDE drives only.", disk_label(&id));
+                Ok(1)
+            }
+        };
     }
 
     let found = drive::drives(&a)?;

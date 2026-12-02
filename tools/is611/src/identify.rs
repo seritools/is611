@@ -12,7 +12,17 @@ pub fn string(data: &[u8], first: usize, last: usize) -> String {
 }
 
 pub fn size_text(sectors: u64, sector_size: u64) -> String {
-    format!("{sectors} sectors, {:.1} MB", (sectors * sector_size) as f64 / 1e6)
+    format!("{sectors} sectors, {}", bytes_text(sectors * sector_size))
+}
+
+/// MB and MiB below 10 GB, GB and GiB above
+fn bytes_text(bytes: u64) -> String {
+    let bytes = bytes as f64;
+    if bytes < 1e10 {
+        format!("{:.1} MB, {:.1} MiB", bytes / 1e6, bytes / (1u64 << 20) as f64)
+    } else {
+        format!("{:.1} GB, {:.1} GiB", bytes / 1e9, bytes / (1u64 << 30) as f64)
+    }
 }
 
 fn yes_no(flag: bool) -> &'static str {
@@ -135,8 +145,7 @@ pub fn lba_size_text(data: &[u8]) -> String {
         sector_size = 2 * (word(data, 117) as u64 | (word(data, 118) as u64) << 16);
     }
 
-    let megabytes = (sectors * sector_size) as f64 / 1e6;
-    format!("{sectors} sectors, {sector_size} bytes per sector ({megabytes:.1} MB)")
+    format!("{sectors} sectors, {sector_size} bytes per sector ({})", bytes_text(sectors * sector_size))
 }
 
 pub fn block_text(data: Option<&[u8]>, table: &[u8], index: usize) -> String {
@@ -186,10 +195,65 @@ pub fn version_text(data: &[u8]) -> String {
     match word(data, 80) {
         0 | 0xFFFF => "N/A".into(),
         versions => match highest_bit(versions & 0x7FFE, 15) {
+            Some(8) => "ATA8-ACS".into(),
+            Some(n @ 9..) => format!("ACS-{}", n - 7),
             Some(highest) => format!("ATA-{highest}"),
             None => "N/A".into(),
         },
     }
+}
+
+/// Word 106 bit 13: several logical sectors per physical one, 2^bits 3..0
+pub fn physical_sector_text(data: &[u8]) -> Option<String> {
+    let layout = word(data, 106);
+    if !word_valid(layout) || layout & 0x2000 == 0 {
+        return None;
+    }
+    let mut logical = 512u32;
+    if layout & 0x1000 != 0 {
+        logical = 2 * (word(data, 117) as u32 | (word(data, 118) as u32) << 16);
+    }
+    Some(format!("{} bytes physical", logical << (layout & 0x0F)))
+}
+
+/// Word 217: 1 = no rotation (SSD), 0401h-FFFEh = rpm
+pub fn rotation_text(data: &[u8]) -> Option<String> {
+    match word(data, 217) {
+        1 => Some("SSD (no rotation)".into()),
+        rpm @ 0x0401..=0xFFFE => Some(format!("{rpm} rpm")),
+        _ => None,
+    }
+}
+
+const SATA_SPEEDS: [&str; 3] = ["1.5", "3.0", "6.0"];
+
+/// Word 76 bits 1..3: Gen1..3 supported, word 77 bits 1..3: current speed
+pub fn sata_text(data: &[u8]) -> Option<String> {
+    let capabilities = word(data, 76);
+    if capabilities == 0 || capabilities == 0xFFFF {
+        return None;
+    }
+    let supported: Vec<&str> = (0..3).filter(|i| capabilities & (2 << i) != 0).map(|i| SATA_SPEEDS[i]).collect();
+    let mut text = format!("{} Gb/s", supported.join(", "));
+    if let Some(current) = SATA_SPEEDS.get(((word(data, 77) >> 1) & 7).wrapping_sub(1) as usize) {
+        text += &format!(", drive at {current} Gb/s");
+    }
+    Some(text)
+}
+
+/// Link speed from the adapter's SStatus SPD (bits 7..4 of the first byte)
+pub fn link_text(sstatus: u8) -> String {
+    match SATA_SPEEDS.get(((sstatus >> 4) as usize).wrapping_sub(1)) {
+        Some(speed) => format!("{speed} Gb/s"),
+        None => "no link".into(),
+    }
+}
+
+/// Word 76 bit 8 and the queue depth in word 75, word 169 bit 0 for TRIM
+pub fn sata_features_text(data: &[u8]) -> String {
+    let ncq = word(data, 76) & 0x0100 != 0;
+    let ncq = if ncq { format!("yes ({} commands)", (word(data, 75) & 0x1F) + 1) } else { "no".into() };
+    format!("NCQ {ncq}, TRIM {}", yes_no(word(data, 169) & 1 != 0))
 }
 
 /// Word 21: buffer size in 512 byte sectors, old drives fill it in

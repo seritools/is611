@@ -68,22 +68,26 @@ and turn block mode on.
 
 Run it from a command prompt as administrator, with the drive connected:
 
-| Command                       | What it does                                                |
-|-------------------------------|-------------------------------------------------------------|
-| `is611`                       | list the IS611 disks and where each drive is                |
-| `is611 monitor`               | show every IS611 that comes online (Ctrl+C stops)           |
-| `is611 <number>`              | show the drive, its IDENTIFY data and transfer mode         |
-| `is611 <number> bench`        | measure the read speed                                      |
-| `is611 <number> probe`        | find the geometry and set it                                |
-| `is611 <number> chs 615/4/17` | set a geometry by hand                                      |
-| `is611 <number> mode udma 2`  | use Ultra DMA mode 2 (0 to 6)                               |
-| `is611 <number> mode pio`     | no DMA, for drives with buggy UDMA firmware                 |
-| `is611 <number> mode pio 0`   | no DMA and PIO mode 0 (0 to 4)                              |
-| `is611 <number> mode auto`    | let the adapter choose again                                |
-| `is611 <number> block`        | turn block mode on, see [Block mode](#block-mode)           |
-| `is611 <number> block 8`      | block mode with 8 sectors per command                       |
-| `is611 <number> reset`        | reset the adapter (also without a drive)                    |
-| `is611 --help`                | show all commands                                           |
+| Command                       | Drives    | What it does                                      |
+|-------------------------------|-----------|---------------------------------------------------|
+| `is611`                       |           | list the IS611 disks and where each drive is      |
+| `is611 monitor`               | IDE, SATA | show every IS611 that comes online (Ctrl+C stops) |
+| `is611 <number>`              | IDE, SATA | show the drive, IDENTIFY data and transfer mode   |
+| `is611 <number> bench`        | IDE, SATA | measure the read speed                            |
+| `is611 <number> probe`        | IDE CHS   | find the geometry and set it                      |
+| `is611 <number> chs 615/4/17` | IDE CHS   | set a geometry by hand                            |
+| `is611 <number> mode udma 2`  | IDE       | use Ultra DMA mode 2 (0 to 6)                     |
+| `is611 <number> mode pio`     | IDE       | no DMA, for drives with buggy UDMA firmware       |
+| `is611 <number> mode pio 0`   | IDE       | no DMA and PIO mode 0 (0 to 4)                    |
+| `is611 <number> mode auto`    | IDE       | let the adapter choose again                      |
+| `is611 <number> block`        | IDE       | turn block mode on, see [Block mode](#block-mode) |
+| `is611 <number> block 8`      | IDE       | block mode with 8 sectors per command             |
+| `is611 <number> reset`        | any       | reset the adapter (also without a drive)          |
+| `is611 --help`                |           | show all commands                                 |
+
+Drives: IDE and SATA mean hard disks, IDE CHS an IDE drive without LBA. None of the commands work
+through a CD/DVD drive's disk, the adapter passes them on to the drive: use another disk of the
+adapter, or disconnect the CD/DVD drive.
 
 Notes:
 

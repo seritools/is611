@@ -52,5 +52,7 @@
 - **`flash` checks the chip and the files** before it writes, and always saves a backup first.
   `flash --restore` writes a backup back.
 - **`reset` works without an IDE hard disk** on the adapter.
+- **Overview of SATA drives too** (`is611 <disk>`): model, firmware, ATA version, link speed, size,
+  rotation, NCQ and TRIM. `bench` works with them as well.
 - **Each drive is accessible separately** (SATA, IDE master, IDE slave, numbered in that order).
   Without arguments `is611` lists only IS611 disks, each with its place on the adapter.

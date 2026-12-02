@@ -19,6 +19,7 @@ const IDE_REGISTERS: u16 = 0x8001; // task file: features/error .. command/statu
 const IDE_WRITE: u16 = 0x800A; // bit n: send register 0x8000 + n to the drive
 const IDE_READ: u16 = 0x800B; // bit n: fetch register 0x8000 + n from the drive
 pub const UDMA_MODE: u16 = 0x8020; // Ultra DMA mode of the IS611 in bits 0..2
+pub const SSTATUS: u16 = 0x0728; // SATA SStatus: DET in bits 3..0, SPD in 7..4
 
 /// Revision string at settings 33h of the firmware from this package
 const REVISION: &[u8] = b"SER1";
