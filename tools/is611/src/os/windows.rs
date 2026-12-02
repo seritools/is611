@@ -17,9 +17,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_BEGIN, FILE_SHARE_READ, FILE_SHARE_WRITE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, OPEN_EXISTING,
     ReadFile, SetFilePointerEx,
 };
-use windows_sys::Win32::Storage::IscsiDisc::{
-    IOCTL_SCSI_GET_ADDRESS, IOCTL_SCSI_PASS_THROUGH, SCSI_ADDRESS, SCSI_PASS_THROUGH,
-};
+use windows_sys::Win32::Storage::IscsiDisc::{IOCTL_SCSI_PASS_THROUGH, SCSI_PASS_THROUGH};
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
     FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, GUID_DEVINTERFACE_DISK, IOCTL_DISK_UPDATE_PROPERTIES,
@@ -186,15 +184,6 @@ impl Disk {
             Data::In(_) => Ok(b.data[..b.spt.DataTransferLength as usize].to_vec()),
             _ => Ok(Vec::new()),
         }
-    }
-
-    /// LUN of this disk; the adapter gives the master LUN 0 and the slave LUN 1
-    pub fn lun(&self) -> u8 {
-        let mut out = [0u8; size_of::<SCSI_ADDRESS>()];
-        if !ioctl(self.h, IOCTL_SCSI_GET_ADDRESS, &[], &mut out) {
-            return 0;
-        }
-        out[offset_of!(SCSI_ADDRESS, Lun)]
     }
 
     /// Sequential 64 KB reads from the start of the disk for a few seconds

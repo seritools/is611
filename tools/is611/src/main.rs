@@ -43,7 +43,7 @@ struct Cli {
 const AFTER_HELP: &str = "\
 Without a command the drive is shown: what it reports, geometry and transfer mode.
 
-With two drives on the adapter the master is LUN 0 and the slave LUN 1, each its own disk.
+Each drive on the adapter (SATA, IDE master, IDE slave) is its own disk; the commands work on the IDE drive behind the disk you give.
 The settings are lost when the adapter loses power or is reset!";
 
 #[derive(Subcommand)]
@@ -176,24 +176,19 @@ fn run(cli: Cli) -> Result<i32> {
     }
 
     let found = drive::drives(&a)?;
-    if found.is_empty() {
-        println!("No IDE hard disk on the adapter.");
+    let Some(d) = drive::this_drive(&a, &found)? else {
+        println!("{} is not an IDE hard disk on the adapter.", disk_label(&id));
         return Ok(1);
-    }
+    };
 
     match cli.command {
-        None => drive::show(&a, &found).map(|_| 0),
+        None => drive::show(&a, &found, d).map(|_| 0),
         Some(Command::Bench) => drive::bench(&a),
-        Some(Command::Mode { mode }) => drive::set_mode(&a, &found, &mode),
-        Some(Command::Block { sectors }) => drive::set_block(&a, &found, sectors),
-        Some(Command::Probe) => match drive::chs_drive(&a, &found) {
-            Some(d) => drive::probe_geometry(&a, d),
-            None => Ok(1),
-        },
-        Some(Command::Chs { geometry: (c, h, s) }) => match drive::chs_drive(&a, &found) {
-            Some(d) => drive::confirm_geometry(&a, d, c, h, s),
-            None => Ok(1),
-        },
+        Some(Command::Mode { mode }) => drive::set_mode(&a, &found, d, &mode),
+        Some(Command::Block { sectors }) => drive::set_block(&a, d, sectors),
+        Some(Command::Probe) if drive::is_chs(d) => drive::probe_geometry(&a, d),
+        Some(Command::Chs { geometry: (c, h, s) }) if drive::is_chs(d) => drive::confirm_geometry(&a, d, c, h, s),
+        Some(Command::Probe | Command::Chs { .. }) => Ok(1),
         Some(Command::Reset | Command::Flash { .. }) => unreachable!(),
     }
 }

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::adapter::{Adapter, DEV_SELECT, DEV_TABLE, GEOMETRY, IDE_CONTROL, PIO_REQUEST, UDMA_MODE};
+use crate::adapter::{Adapter, DEV_SELECT, DEV_TABLE, GEOMETRY, IDE_CONTROL, LUN_TYPE, PIO_REQUEST, UDMA_MODE};
 use crate::identify::{self as id, word};
 use crate::os::{self, DiskId, disk_label};
 use crate::{Mode, confirm};
@@ -34,10 +34,16 @@ pub fn drives(a: &Adapter) -> Result<Vec<Drive>> {
     Ok(found)
 }
 
-/// The drive behind this disk: with two drives the adapter gives the master
-/// LUN 0 and the slave LUN 1
-pub fn this_drive(a: &Adapter, found: &[Drive]) -> Drive {
-    found.get(a.d.lun() as usize).copied().unwrap_or(found[0])
+/// The IDE hard disk behind this disk. The adapter numbers its LUNs in the
+/// order it found the drives (SATA, IDE master, IDE slave); the patch keeps
+/// the device type of the last command's LUN, which is this peek's own
+pub fn this_drive(a: &Adapter, found: &[Drive]) -> Result<Option<Drive>> {
+    let index = match a.peek1(LUN_TYPE)? {
+        2 => 0,
+        3 => 1,
+        _ => return Ok(None),
+    };
+    Ok(found.iter().find(|d| d.index == index).copied())
 }
 
 /// IDENTIFY data, only with the patch that passes it on right
@@ -81,7 +87,7 @@ fn geometry_text(a: &Adapter, drive: Drive, data: Option<&[u8]>) -> Result<Strin
     })
 }
 
-pub fn show(a: &Adapter, found: &[Drive]) -> Result<()> {
+pub fn show(a: &Adapter, found: &[Drive], drive: Drive) -> Result<()> {
     line("Drive:", a.name()?);
 
     let patched = a.patch_matches()?;
@@ -93,7 +99,6 @@ pub fn show(a: &Adapter, found: &[Drive]) -> Result<()> {
     }
     let data = data.as_deref();
 
-    let drive = this_drive(a, found);
     let table = a.peek(DEV_TABLE, 30)?;
 
     if let Some(d) = data {
@@ -203,8 +208,7 @@ fn identify_for_setting(a: &Adapter) -> Result<Option<Vec<u8>>> {
     Ok(data)
 }
 
-pub fn set_mode(a: &Adapter, found: &[Drive], mode: &Mode) -> Result<i32> {
-    let drive = this_drive(a, found);
+pub fn set_mode(a: &Adapter, found: &[Drive], drive: Drive, mode: &Mode) -> Result<i32> {
     let Some(data) = identify_for_setting(a)? else { return Ok(1) };
     let supported = id::udma_modes(&data);
 
@@ -244,8 +248,7 @@ pub fn set_mode(a: &Adapter, found: &[Drive], mode: &Mode) -> Result<i32> {
 /// READ/WRITE MULTIPLE with count sectors per block, None for the most the
 /// drive supports. The adapter only turns block mode on by itself when the
 /// drive comes up with a block size already set
-pub fn set_block(a: &Adapter, found: &[Drive], count: Option<u8>) -> Result<i32> {
-    let drive = this_drive(a, found);
+pub fn set_block(a: &Adapter, drive: Drive, count: Option<u8>) -> Result<i32> {
     let Some(data) = identify_for_setting(a)? else { return Ok(1) };
 
     // Word 47: most sectors per block, 0 = no block mode
@@ -311,14 +314,12 @@ fn probe(a: &Adapter) -> Option<(u32, u8, u8)> {
     Some((good + 1, heads, spt))
 }
 
-/// The CHS drive probe and chs work on, None after telling why
-pub fn chs_drive(a: &Adapter, found: &[Drive]) -> Option<Drive> {
-    let drive = this_drive(a, found);
+/// False after telling why probe and chs can't work on this drive
+pub fn is_chs(drive: Drive) -> bool {
     if drive.lba {
         println!("Drive {} uses LBA, cannot set CHS!", drive.name);
-        return None;
     }
-    Some(drive)
+    !drive.lba
 }
 
 pub fn probe_geometry(a: &Adapter, drive: Drive) -> Result<i32> {
@@ -362,11 +363,9 @@ pub fn confirm_geometry(a: &Adapter, drive: Drive, c: u32, h: u8, s: u8) -> Resu
 /// it is tried again then
 fn monitor_show(id: &DiskId) -> bool {
     let Ok(a) = Adapter::open(id) else { return false };
-    let found = match drives(&a) {
-        Ok(found) if !found.is_empty() => found,
-        _ => return false,
-    };
-    if show(&a, &found).is_err() {
+    let Ok(found) = drives(&a) else { return false };
+    let Ok(Some(drive)) = this_drive(&a, &found) else { return false };
+    if show(&a, &found, drive).is_err() {
         println!("The adapter stopped answering.");
     }
     true

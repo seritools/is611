@@ -92,8 +92,8 @@ Notes:
   it until you have.
 - You cannot force a PIO mode higher than what the drive supports.
 
-With two drives the adapter shows the master and the slave as two disks (LUN 0 and 1); the commands
-work on the drive behind the disk you give. This hasn't been tested much.
+With more than one drive, each is its own disk (SATA, IDE master, IDE slave, numbered in that
+order). The commands work on the drive behind the disk you give.
 
 ### Block mode
 

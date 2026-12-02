@@ -41,8 +41,9 @@
 
 ## Known limitations
 
-- **`is611` doesn't work with an optical drive attached.** Connect a hard disk to flash or configure
-  the adapter. The stock firmware behaves the same.
+- **`is611` can't use an optical drive's disk.** With a hard disk on the adapter too, use that disk
+  (also for `flash`). With only an optical drive, disconnect it to flash or configure the adapter.
+  The stock firmware behaves the same.
 
 ## Tools
 
@@ -51,3 +52,4 @@
 - **`flash` checks the chip and the files** before it writes, and always saves a backup first.
   `flash --restore` writes a backup back.
 - **`reset` works without an IDE hard disk** on the adapter.
+- **Each drive is accessible separately** (SATA, IDE master, IDE slave, numbered in that order)

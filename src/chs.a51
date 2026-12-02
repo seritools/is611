@@ -8,6 +8,7 @@
 
 GEOMETRY        EQU 1760h       ; +16n: C5h, spt, heads, last sector BE24
 PIO_REQUEST     EQU 1780h       ; bit 7: use mode in bits 0..2, bit 6: apply now
+LUN_TYPE        EQU 1766h       ; device type of the last command's LUN: 1 SATA, 2/3 IDE master/slave
 DEV_TABLE       EQU 1707h       ; ROM drive table, 15 bytes per drive
 DEV_SELECT      EQU 1725h       ; ROM device register value per drive, bit 6 = LBA
 TASKFILE        EQU 1727h       ; ROM taskfile copy 1727h..172Dh for rom_pata_issue_taskfile
@@ -410,6 +411,8 @@ chs_cbw_nodrive:
         ADD    A,#dev_type0
         MOV    R0,A
         MOV    A,@R0
+        MOV    DPTR,#LUN_TYPE           ; the host tool's peek runs on its own LUN
+        MOVX   @DPTR,A
         CLR    C
         SUBB   A,#2                     ; 2 = IDE master, 3 = IDE slave
         JC     chs_cbw_done

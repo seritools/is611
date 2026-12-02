@@ -184,15 +184,6 @@ impl Disk {
         }
     }
 
-    /// LUN of this disk; the adapter gives the master LUN 0 and the slave LUN 1
-    pub fn lun(&self) -> u8 {
-        // The SCSI device in sysfs is named host:channel:target:lun
-        fs::canonicalize(format!("/sys/block/{}/device", self.name))
-            .ok()
-            .and_then(|p| p.file_name()?.to_str()?.split(':').nth(3)?.parse().ok())
-            .unwrap_or(0)
-    }
-
     pub fn read_speed(&self, seconds: f64) -> Option<f64> {
         // O_DIRECT, so a second run does not measure the page cache
         let mut file = OpenOptions::new().read(true).custom_flags(libc::O_DIRECT).open(&self.path).ok()?;

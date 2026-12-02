@@ -13,6 +13,7 @@ pub const DEV_TABLE: u16 = 0x1707; // drive table, 15 bytes per drive, flags fir
 pub const DEV_SELECT: u16 = 0x1725; // drive select value per drive, bit 6 = LBA
 pub const GEOMETRY: u16 = 0x1760; // patch mailbox (+ 0x10 for the slave)
 pub const PIO_REQUEST: u16 = 0x1780; // patch mailbox for the PIO mode
+pub const LUN_TYPE: u16 = 0x1766; // device type of the last command's LUN: 1 SATA, 2/3 IDE master/slave
 pub const IDE_CONTROL: u16 = 0x8000; // bit 4 = wait for IORDY
 const IDE_REGISTERS: u16 = 0x8001; // task file: features/error .. command/status at 0x8007
 const IDE_WRITE: u16 = 0x800A; // bit n: send register 0x8000 + n to the drive
