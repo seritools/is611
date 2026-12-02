@@ -17,7 +17,7 @@ Originally based on oerg866's IS611 CHS patch for firmware 0923.
 Everything below works the same on Linux, with these differences:
 
 - `<disk>` is the adapter's disk instead of a number, for example `/dev/sdb`. Running `is611`
-  without arguments lists the USB disks.
+  without arguments lists the IS611 disks.
 - Run it as root (`sudo is611 ...`), or install the udev rule [70-is611.rules](70-is611.rules) (see
   the instructions inside) to run it as your user.
 - The commands go through the SCSI generic device (`/dev/sgN`), so the `sg` kernel module must be
@@ -32,7 +32,7 @@ Everything below works the same on Linux, with these differences:
    adapter can't be flashed.
 2. Plug the adapter in.
 3. Open a command prompt as administrator in this folder.
-4. List the USB disks and find the adapter's number:
+4. List the IS611 disks and find the adapter's number:
 
    ```plain
    is611
@@ -70,7 +70,7 @@ Run it from a command prompt as administrator, with the drive connected:
 
 | Command                       | What it does                                                |
 |-------------------------------|-------------------------------------------------------------|
-| `is611`                       | list the USB disks                                          |
+| `is611`                       | list the IS611 disks and where each drive is                |
 | `is611 monitor`               | show every IS611 that comes online (Ctrl+C stops)           |
 | `is611 <number>`              | show the drive, its IDENTIFY data and transfer mode         |
 | `is611 <number> bench`        | measure the read speed                                      |

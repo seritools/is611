@@ -63,7 +63,7 @@ fn open_adapter(id: &DiskId) -> Option<Adapter> {
         Ok(a) => a,
         Err(e) => {
             println!("Cannot open {}! ({e:#})", disk_label(id));
-            println!("Run without arguments to list the USB disks.");
+            println!("Run without arguments to list the IS611 disks.");
             return None;
         }
     };
@@ -85,7 +85,7 @@ fn open_adapter(id: &DiskId) -> Option<Adapter> {
 
     // Nothing vendor specific is sent before the user has confirmed the disk
     let Ok(reply) = a.vendor_inquiry() else {
-        println!("No answer to the vendor inquiry (with a CD/DVD drive the adapter passes it to the drive), aborting...");
+        crate::optical_disk(id);
         return None;
     };
     let rom = reply.len() >= ROM_INQUIRY.len()

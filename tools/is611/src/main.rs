@@ -33,7 +33,7 @@ use crate::os::{disk_label, have_rights, parse_disk};
 )]
 struct Cli {
     /// The adapter's disk (see below), or "monitor" to show every IS611 that
-    /// comes online. Without it the USB disks are listed
+    /// comes online. Without it the IS611 disks are listed
     disk: Option<String>,
 
     #[command(subcommand)]
@@ -116,6 +116,49 @@ fn parse_geometry(text: &str) -> Result<(u32, u8, u8), String> {
     Ok((c, h as u8, s as u8))
 }
 
+/// The disks of every IS611, with the drive's place on the adapter
+fn list() {
+    let adapters = os::find_adapters();
+    if adapters.is_empty() {
+        println!("No IS611 adapter (USB ID 1F75:0611) found.");
+        return;
+    }
+
+    let rows: Vec<(String, &str, String)> = adapters
+        .keys()
+        .map(|id| {
+            let place = match Adapter::open(id) {
+                // The ROM passes vendor commands for an optical drive to the drive
+                Ok(a) if !a.is_is611() => "CD/DVD",
+                // Only this package's firmware tells which drive a disk is
+                Ok(a) if a.patch_matches().unwrap_or(false) => match a.peek1(adapter::LUN_TYPE) {
+                    Ok(1) => "SATA",
+                    Ok(2) => "IDE master",
+                    Ok(3) => "IDE slave",
+                    _ => "",
+                },
+                _ => "",
+            };
+            (os::disk_arg(id), place, os::describe(id))
+        })
+        .collect();
+
+    let width = rows.iter().map(|r| r.0.len()).max().unwrap_or(0);
+    println!("IS611 disks:");
+    for (disk, place, name) in rows {
+        println!("  {disk:width$}  {place:10}  {name}");
+    }
+    println!("Run: is611 <disk>");
+}
+
+/// An IS611 disk that doesn't answer vendor commands: a CD/DVD drive's
+pub fn optical_disk(id: &os::DiskId) {
+    println!("{} is a CD/DVD drive on the adapter, and the adapter passes", disk_label(id));
+    println!("every command for it on to the drive, so is611 can't reach the");
+    println!("adapter through it. Use another disk of the adapter (run is611");
+    println!("without arguments to list them), or disconnect the CD/DVD drive.");
+}
+
 /// Ask, true if the answer is YES
 pub fn confirm(question: &str) -> bool {
     print!("{question}");
@@ -126,7 +169,7 @@ pub fn confirm(question: &str) -> bool {
 
 fn run(cli: Cli) -> Result<i32> {
     let Some(disk) = cli.disk else {
-        os::list_disks();
+        list();
         return Ok(0);
     };
 
@@ -165,7 +208,11 @@ fn run(cli: Cli) -> Result<i32> {
         }
     };
     if !a.is_is611() {
-        println!("Device doesn't look like an IS611 (with a CD/DVD drive the adapter passes vendor commands to the drive), aborting...");
+        if a.d.on_is611_usb() {
+            optical_disk(&id);
+        } else {
+            println!("{} is not on an IS611 adapter (USB ID 1F75:0611).", disk_label(&id));
+        }
         return Ok(1);
     }
 

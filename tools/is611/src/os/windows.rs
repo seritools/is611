@@ -207,16 +207,9 @@ impl Disk {
     }
 }
 
-pub fn list_disks() {
-    println!("USB disks:");
-    for n in 0..32 {
-        let Ok(d) = Disk::open_access(n, 0) else { continue };
-        let (usb, name) = d.describe();
-        if usb {
-            println!("  {n}  {name}");
-        }
-    }
-    println!("Run: is611 <disk>");
+/// Vendor, model and revision as the OS shows them
+pub fn describe(id: &DiskId) -> String {
+    Disk::open_access(*id, 0).map(|d| d.describe().1).unwrap_or_default()
 }
 
 pub fn parse_disk(text: &str) -> Option<DiskId> {
@@ -225,6 +218,11 @@ pub fn parse_disk(text: &str) -> Option<DiskId> {
 
 pub fn disk_label(id: &DiskId) -> String {
     format!("PhysicalDrive{id}")
+}
+
+/// The disk as it is given on the command line
+pub fn disk_arg(id: &DiskId) -> String {
+    id.to_string()
 }
 
 pub const DISK_HELP: &str = "<DISK> is the PhysicalDrive number of the adapter";

@@ -201,14 +201,9 @@ impl Disk {
     }
 }
 
-pub fn list_disks() {
-    println!("USB disks:");
-    for name in block_names() {
-        if usb_device(&name).is_some() {
-            println!("  /dev/{name}  {}", disk_name(&name));
-        }
-    }
-    println!("Run: is611 /dev/sdX");
+/// Vendor, model and revision as the OS shows them
+pub fn describe(id: &DiskId) -> String {
+    disk_name(&basename(id))
 }
 
 /// Path of the whole disk, or None
@@ -225,6 +220,11 @@ pub fn parse_disk(text: &str) -> Option<DiskId> {
 }
 
 pub fn disk_label(id: &DiskId) -> String {
+    id.clone()
+}
+
+/// The disk as it is given on the command line
+pub fn disk_arg(id: &DiskId) -> String {
     id.clone()
 }
 
