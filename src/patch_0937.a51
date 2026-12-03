@@ -24,10 +24,10 @@ HOOKS   EQU (1 SHL SLOT_STORAGE_INIT) OR (1 SHL SLOT_POWER_MODE) OR (1 SHL SLOT_
 
 ; Fixes for the 4K sector emulation of the settings (B1h bit 0), 1: included.
 ; FIX_4K_CAP: sector count of drives over 2 TB (READ CAPACITY(10) is right).
-; RC16_4K: READ CAPACITY(16) with 4096 instead of 512 (does not fit at the
-; moment, see the ROM's in scsi_read_capacity)
+; RC16_4K: READ CAPACITY(16) with 4096 instead of 512 (the ROM's in
+; scsi_read_capacity)
 FIX_4K_CAP EQU 1
-RC16_4K EQU 0
+RC16_4K EQU 1
 
 VER_HI  EQU 09h
 VER_LO  EQU 37h
