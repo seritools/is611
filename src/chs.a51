@@ -723,7 +723,7 @@ ata_sense_len:
         MOV    v56,A
         LCALL  rom_sense_send_v56
         LCALL  rom_sense_clear
-        LJMP   csw_next_state
+        AJMP   csw_next_state
 
 ; Sense bytes 1..21: constants, or offset n of the D2H FIS (9030h) or its
 ; IDE copy (IDE_REGS)
@@ -756,7 +756,7 @@ ide_nondata_check:
         ACALL  ide_check_cond
 ide_nondata_done:
         LCALL  rom_residue_zero
-        LJMP   csw_next_state
+        AJMP   csw_next_state
 
 ; PIO data-in (12-byte layout, length checked): set up like the ROM's
 ; pass-through, but with the CDB's sector count, the ROM always sends 1.
@@ -807,11 +807,11 @@ ide_pio_in:
 ; the bulk-in halt and then reads the CSW
 pt_fail:
         LCALL  pata_dma_abort_all
-        ACALL  residue_sub_xfer
+        LCALL  residue_sub_xfer
 ide_pio_fail:
         ACALL  ide_check_cond
         LCALL  rom_halt_bulk_in
-        LJMP   csw_next_state
+        AJMP   csw_next_state
 
 ; Taskfile from the CDB (12-byte layout) to drive chs_dev, then wait up to
 ; 35 s for BSY to clear. R7 = status

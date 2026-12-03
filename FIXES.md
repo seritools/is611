@@ -45,6 +45,8 @@
   drive's name. Model and firmware revision now come from the drive.
 - **The drive's write cache gets flushed.** Hosts didn't know about the cache and never flushed it,
   so data could still sit in the drive's cache after unmounting.
+- **4K sector emulation works for drives over 2 TB** (off by default). A 6 TB drive showed up as 1.6
+  TB. READ CAPACITY(16) still reports 512-byte sectors.
 
 ## Known limitations
 

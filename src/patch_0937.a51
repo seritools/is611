@@ -22,8 +22,11 @@ SLOT_MAIN_LOOP          EQU 15  ; 'SCSI_ReadToc'
 
 HOOKS   EQU (1 SHL SLOT_STORAGE_INIT) OR (1 SHL SLOT_POWER_MODE) OR (1 SHL SLOT_GPIO_LED) OR (1 SHL SLOT_MAIN_LOOP)
 
-; 0937's own READ CAPACITY(16): only differs from the ROM's with 4K sector
-; emulation (settings B1h bit 0). Left out to make room for the CHS code.
+; Fixes for the 4K sector emulation of the settings (B1h bit 0), 1: included.
+; FIX_4K_CAP: sector count of drives over 2 TB (READ CAPACITY(10) is right).
+; RC16_4K: READ CAPACITY(16) with 4096 instead of 512 (does not fit at the
+; moment, see the ROM's in scsi_read_capacity)
+FIX_4K_CAP EQU 1
 RC16_4K EQU 0
 
 VER_HI  EQU 09h
@@ -65,8 +68,7 @@ main_loop:
 main_init_pm:
         MOV    R7,#08h
         LCALL  power_mode_set
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
+        ACALL  sysctl_read
         JNB    ACC.1,main_init_pata
         MOV    DPTR,#0402h
         MOV    A,#40h
@@ -91,8 +93,7 @@ main_no_reset:
         MOV    A,usb_evt
         ANL    A,#28h
         JZ     main_no_suspend
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
+        ACALL  sysctl_read
         MOV    C,usb_evt.5
         JB     ACC.7,main_suspend_usb3
         MOV    C,usb_evt.3
@@ -140,8 +141,7 @@ main_no_suspend:
         MOV    @R0,A
 main_setup_done:
         JNB    sys_flags.0,main_state
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
+        ACALL  sysctl_read
         RLC    A                        ; C = USB 3
         MOV    R0,#93h
         MOV    A,@R0
@@ -241,7 +241,7 @@ st_data_more:
         MOVX   A,@DPTR
         XRL    A,#03h
         JNZ    st_ide_ret
-        LCALL  ld32_residue
+        ACALL  ld32_residue
         JZ     st_ide_ret
         MOV    A,cbw_flags
         JNB    ACC.7,st_ide_ret
@@ -285,7 +285,7 @@ st_ide_end:
         JB     ACC.0,st_ide_ret
         MOV    A,DMA_CH
         JZ     st_ide_done
-        LCALL  ld32_residue
+        ACALL  ld32_residue
         JZ     st_ide_ret
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
@@ -305,7 +305,7 @@ st_ide_done:
         LCALL  chs_wait_status
         MOV    A,R7
         JNB    ACC.0,st_ide_ok
-        LCALL  pata_dma_abort_all
+        ACALL  pata_dma_abort_all
         ; the drive's error decides the sense: Linux requeues HARDWARE ERROR
         ; without counting retries (usb-storage sets retry_hwerror), so an
         ; IDNF or UNC as the ROM's code 9 is read again until the command
@@ -339,7 +339,7 @@ st_ide_pt:
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
         JNB    ACC.7,st_ide_sense       ; ROM: set for ATA pass-through
-        LCALL  residue_sub_xfer
+        ACALL  residue_sub_xfer
 st_ide_sense:
         LCALL  rom_sense_clear
 st_to_csw:
@@ -475,13 +475,13 @@ main_hotplug:
         ; SATA drive plugged or unplugged: reconnect when configured, else
         ; detect the drives again
         JNB    dev_flags.0,main_hp_absent
-        LCALL  det_state_xor5
+        ACALL  det_state_xor5
         JZ     main_hp_absent
-        LCALL  sata_det
+        ACALL  sata_det
         JNZ    main_again
         SJMP   main_hp_changed
 main_hp_absent:
-        LCALL  sata_det
+        ACALL  sata_det
         JZ     main_again
 main_hp_changed:
         JB     sys_flags.0,main_hp_reconnect
@@ -507,6 +507,12 @@ idle_reset:
         MOV    DPTR,#X_IDLE_COUNT
         LCALL  rom_zero3
         MOVX   @DPTR,A                  ; 32-bit zero, A = 0
+        RET
+
+; A = X_SYSCTL, DPTR on it
+sysctl_read:
+        MOV    DPTR,#X_SYSCTL
+        MOVX   A,@DPTR
         RET
 
 ; Start the USB DMA and wait for it
@@ -541,28 +547,27 @@ pata_pio_data_phase:
         JNB    ACC.7,pio_out
         ACALL  pio_status
         JC     pio_in_err
-        LCALL  cmp32_pio
+        ACALL  cmp32_pio
         JNZ    pio_in_short
-        LCALL  ld32_residue
+        ACALL  ld32_residue
         JNZ    pio_next
 pio_in_wait:
         JB     usb_evt.1,pio_in_end
         MOV    A,DMA_CH
         JNZ    pio_in_wait
 pio_in_end:
-        LCALL  clr_pio_err
+        ACALL  clr_pio_err
         AJMP   pio_ok
 pio_in_short:
         MOV    A,v57
         ORL    A,v58
         ORL    A,v59
         JZ     pio_in_none
-        LCALL  cmp32_pio
+        ACALL  cmp32_pio
         JNC    pio_in_over
-        LCALL  short_delay
+        ACALL  short_delay
         LCALL  rom_wait_dma_done
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
+        ACALL  sysctl_read
         MOV    DPTR,#04A0h
         JNB    ACC.7,pio_in_ep
         MOV    DPH,#05h
@@ -575,7 +580,7 @@ pio_in_ep:
         SJMP   pio_rest
 pio_in_over:
         LCALL  rom_ide_8028_set1
-        LCALL  short_delay
+        ACALL  short_delay
         LCALL  rom_wait_dma_done
         LCALL  rom_residue_zero
         SJMP   pio_fail
@@ -583,10 +588,10 @@ pio_in_err:
         MOV    R7,#02h
         LCALL  rom_ide_read_regs
 pio_in_none:
-        LCALL  pata_dma_abort_all
+        ACALL  pata_dma_abort_all
         LCALL  rom_halt_bulk_in
 pio_rest:
-        LCALL  residue_add_rest
+        ACALL  residue_add_rest
         SJMP   pio_fail
 
 ; More data to move: next PIO block. R7 = 1
@@ -594,7 +599,7 @@ pio_next:
         LCALL  chs_rw_pio
 ; residue -= transferred; if anything is left, step the LBA on. R7 = 1
 xfer_next:
-        LCALL  residue_sub_xfer
+        ACALL  residue_sub_xfer
         JZ     xfer_next_done
         LCALL  rom_ld32_xferlen
         LCALL  rom_advance_lba
@@ -603,18 +608,17 @@ xfer_next_done:
         RET
 
 pio_out:
-        LCALL  cmp32_pio
+        ACALL  cmp32_pio
         JZ     pio_out_all
-        LCALL  pata_dma_abort_all
-        LCALL  residue_add_rest
+        ACALL  pata_dma_abort_all
+        ACALL  residue_add_rest
         MOV    R2,#10h
-        LCALL  rest_above
+        ACALL  rest_above
         JC     pio_out_halt
         MOV    R2,#04h
-        LCALL  rest_above
+        ACALL  rest_above
         JNC    pio_out_err
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
+        ACALL  sysctl_read
         JB     ACC.7,pio_out_err
 pio_out_halt:
         LCALL  rom_halt_bulk_out
@@ -622,9 +626,9 @@ pio_out_err:
         LCALL  rom_set_1706_bit5
         SJMP   pio_out_status
 pio_out_all:
-        LCALL  ld32_residue
+        ACALL  ld32_residue
         JNZ    pio_next
-        LCALL  clr_pio_err
+        ACALL  clr_pio_err
 pio_out_status:
         ACALL  pio_status
         JNC    pio_finish
@@ -762,8 +766,8 @@ L_F6B0:
 drive_init:
         CLR    A
         MOV    num_devices,A
-        LCALL  storage_init
-        LCALL  ide_nien_clear
+        ACALL  storage_init
+        ACALL  ide_nien_clear
         LJMP   chs_bus_init
 
 ; IDENTIFY DEVICE (R7 = ECh) or IDENTIFY PACKET DEVICE (A1h) to the SATA
@@ -801,12 +805,64 @@ id_poll:
 id_done:
         JB     dev_flags.4,id_udma
         LCALL  rom_sata_parse_capacity
+IF FIX_4K_CAP
+        ACALL  fix_4k_capacity
+ENDIF
         LCALL  rom_build_inquiry_strings
         LCALL  rom_read_reg900_flags
 id_udma:
         LCALL  rom_store_udma_mode
         SETB   C
         RET
+
+IF FIX_4K_CAP
+; With 4K emulation the ROM shifts the high half of the sector count only when
+; its lowest bit is set (6 TB: last sector 2_17541E95h, not 57541E95h); it is
+; wrong exactly when that half stays nonzero. Last 4K sector from IDENTIFY
+; words 100..102 again: count / 8 - 1
+fix_4k_capacity:
+        MOV    R0,#92h
+        MOV    A,@R0
+        JNB    ACC.2,fix_4k_done
+        MOV    DPTR,#17B4h
+        MOVX   A,@DPTR
+        JZ     fix_4k_done
+        MOV    DPTR,#X_BUF + 0C8h       ; low byte first
+        MOVX   A,@DPTR
+        MOV    R7,A
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    R6,A
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    R5,A
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    R4,A
+        INC    DPTR
+        MOVX   A,@DPTR
+        MOV    R3,A                     ; bits 32..39
+        MOV    R0,#3
+        LCALL  rom_c_ulshr
+        MOV    A,R3
+        ANL    A,#07h
+        SWAP   A
+        RL     A                        ; bits 32..34 to 29..31
+        ORL    A,R4
+        MOV    R4,A
+        MOV    A,R7
+        LCALL  rom_dec32_a
+        MOV    DPTR,#17ADh
+        LCALL  rom_c_lstxdata
+        MOV    A,R3
+        ANL    A,#0F8h
+        SWAP   A
+        RL     A                        ; bits 35..39
+        MOV    DPTR,#17B4h
+        MOVX   @DPTR,A
+fix_4k_done:
+        RET
+ENDIF
 
 ; R4..R7 = transfer length, then send the H2D FIS at 9058h
 sata_issue:
@@ -827,12 +883,12 @@ usb_bus_reset:
         MOV    R7,A
         ACALL  sata_comreset
 L_F743:
-        LCALL  pata_dma_abort_all
+        ACALL  pata_dma_abort_all
         MOV    A,DMA_CH
         JZ     L_F759
         LCALL  rom_pata_any_drive
         JZ     L_F759
-        LCALL  ide_nien_clear
+        ACALL  ide_nien_clear
         LCALL  rom_pata_soft_reset
         LCALL  chs_set_xfer_modes
 L_F759:
@@ -858,8 +914,7 @@ L_F759:
 
 ; Replaces ROM usb_suspend: flush (and standby) all drives, chip stays awake
 usb_suspend:
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
+        ACALL  sysctl_read
         JNB    ACC.7,L_F791
         MOV    DPTR,#0500h
         SJMP   L_F79F
@@ -982,17 +1037,17 @@ prefilter_lun0:
         MOVX   A,@DPTR
 IF RC16_4K
         CJNE   A,#9Eh,prefilter_not_rc16
-        LJMP   L_F927
+        LJMP   read_cap16
 prefilter_not_rc16:
 ENDIF
         CJNE   A,#12h,prefilter_not_inq
-        SJMP   inquiry
+        LJMP   inquiry
 prefilter_not_inq:
         CJNE   A,#1Ah,prefilter_not_ms6
-        AJMP   mode_sense
+        LJMP   mode_sense
 prefilter_not_ms6:
         CJNE   A,#5Ah,prefilter_not_ms10
-        AJMP   mode_sense
+        LJMP   mode_sense
 prefilter_not_ms10:
         CJNE   A,#85h,prefilter_not16
         SJMP   prefilter_sat
@@ -1032,210 +1087,6 @@ prefilter_other:
         MOVX   @DPTR,A
 to_handle_cbw:
         LJMP   rom_handle_cbw
-IF RC16_4K
-L_F927:
-        LCALL  parse_cbw
-        LCALL  rom_cur_dev_type
-        CJNE   A,#01h,to_handle_cbw
-        JB     dev_flags.4,to_handle_cbw
-        LCALL  read_capacity16
-        SJMP   csw_next_state
-ENDIF
-
-; Standard INQUIRY for a SATA or IDE hard disk. The ROM's reply has IDENTIFY
-; words 0-3 as its header (IDE, no length) and for the SATA drive the model of
-; the IDE drive it last asked. Optical drives and vendor strings from the
-; settings stay with the ROM
-inquiry:
-        LCALL  parse_cbw
-        MOV    A,cdb1
-        JB     ACC.0,to_handle_cbw      ; EVPD
-        JB     opt_flags.7,to_handle_cbw
-        ACALL  hard_disk
-        JNC    to_handle_cbw
-        CJNE   A,#01h,inq_ide
-        JNB    opt_flags.0,to_handle_cbw ; not identified (yet)
-        MOV    R6,#HIGH X_IDENTIFY      ; the ROM keeps the SATA drive's here
-        SJMP   inq_build
-inq_ide:
-        MOV    R7,cur_dev
-        LCALL  rom_pata_identify        ; to X_BUF
-        MOV    R6,#HIGH X_BUF
-inq_build:
-        ; vendor and product: the model (word 27), revision: the firmware (word 23)
-        MOV    A,R6
-        PUSH   ACC
-        MOV    R7,#36h
-        MOV    R5,#08h
-        MOV    R3,#24
-        ACALL  inq_copy
-        POP    ACC
-        MOV    R6,A
-        MOV    R7,#2Eh
-        MOV    R5,#20h
-        MOV    R3,#4
-        ACALL  inq_copy
-        ; disk, not removable, version 0 as from the ROM, format 2, 31 more bytes
-        MOV    DPTR,#X_BUF + 7
-        CLR    A
-inq_header:
-        MOVX   @DPTR,A
-        DJNZ   DPL,inq_header
-        MOVX   @DPTR,A
-        MOV    DPL,#03h
-        MOV    A,#02h
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOV    A,#1Fh
-        MOVX   @DPTR,A
-        MOV    R7,#36
-
-; Send R7 bytes of X_BUF, or what the host asked for if less; residue for the
-; rest, the bulk-in pipe halted if the host wanted more
-reply_r7:
-        MOV    v56,R7
-        CLR    A
-        LCALL  rom_cmp_cbwlen           ; C: the host wants less
-        JNC    reply_send
-        MOV    v56,cbw_len_b0
-reply_send:
-        CLR    C
-        MOV    A,cbw_len_b0
-        SUBB   A,v56
-        MOV    R7,A
-        MOV    A,cbw_len_b1
-        SUBB   A,#0
-        MOV    R6,A
-        MOV    A,cbw_len_b2
-        SUBB   A,#0
-        MOV    R5,A
-        MOV    A,cbw_len_b3
-        SUBB   A,#0
-        MOV    R4,A
-        LCALL  rom_st32_residue
-        LCALL  rom_sense_send_v56       ; halts bulk-in if the host wanted more
-        AJMP   csw_next_state
-
-; MODE SENSE(6)/(10) of a SATA or IDE hard disk, pages 08h and 3Fh: the ROM
-; has no caching page (hosts then assume no write cache and never send
-; SYNCHRONIZE CACHE, which the ROM turns into FLUSH CACHE). This adds one with
-; WCE to the ROM's pages; other pages stay with the ROM
-mode_sense:
-        LCALL  parse_cbw
-        ACALL  hard_disk
-        JNC    ms_rom
-        MOV    A,cdb3                   ; subpage
-        JNZ    ms_rom
-        MOV    A,cdb2
-        ANL    A,#3Fh
-        CJNE   A,#08h,ms_all
-        SJMP   ms_build
-ms_all:
-        CJNE   A,#3Fh,ms_rom
-ms_build:
-        LCALL  rom_regs_x_buf_80
-        LCALL  rom_xdata_zero
-        MOV    R4,#3                    ; table entries
-        MOV    R3,#20                   ; page bytes
-        MOV    A,cdb2
-        JNB    ACC.5,ms_header          ; 08h, else 3Fh
-        MOV    R4,#10
-        MOV    R3,#76
-ms_header:
-        MOV    R5,#4                    ; header of MODE SENSE(6)
-        MOV    A,cdb0
-        CJNE   A,#5Ah,ms_wp
-        MOV    R5,#8
-ms_wp:
-        MOV    DPH,#HIGH X_BUF
-        JNB    hw_flags.3,ms_pages
-        MOV    A,R5                     ; write protected: header byte 2 or 3
-        RR     A
-        RR     A
-        INC    A
-        MOV    DPL,A
-        MOV    A,#80h
-        MOVX   @DPTR,A
-ms_pages:
-        MOV    R2,#0
-ms_entry:
-        MOV    DPTR,#ms_table
-        MOV    A,R2
-        MOVC   A,@A+DPTR
-        ADD    A,R5
-        MOV    R1,A
-        INC    R2
-        MOV    A,R2
-        MOVC   A,@A+DPTR
-        INC    R2
-        MOV    DPH,#HIGH X_BUF
-        MOV    DPL,R1
-        MOVX   @DPTR,A
-        DJNZ   R4,ms_entry
-        ; mode data length: byte 0, or bytes 0..1, counts what follows it
-        MOV    A,R5
-        ADD    A,R3
-        MOV    R7,A
-        MOV    DPL,#0
-        CJNE   R5,#8,ms_len
-        INC    DPL
-ms_len:
-        CLR    C
-        SUBB   A,DPL
-        DEC    A
-        MOVX   @DPTR,A
-        AJMP   reply_r7
-ms_rom:
-        LJMP   rom_handle_cbw
-
-; Page offset, value: caching (WCE), then the ROM's control, protocol
-; specific and power condition pages
-ms_table:
-        DB      0,08h, 1,12h, 2,04h
-        DB      20,0Ah, 21,0Ah
-        DB      32,18h, 33,02h, 34,08h
-        DB      36,1Ah, 37,26h
-
-; C = 1: the CBW's LUN is a SATA or IDE hard disk (not optical), A = its
-; device type
-hard_disk:
-        LCALL  rom_cur_dev_type
-        MOV    R7,A
-        CJNE   A,#01h,hd_ide
-        MOV    C,dev_flags.4
-        CPL    C
-        RET
-hd_ide:
-        ADD    A,#0FEh                  ; 0: master, 1: slave
-        CJNE   A,#2,$+3
-        JNC    hd_ret
-        LCALL  ide_atapi
-        CPL    C
-hd_ret:
-        MOV    A,R7
-        RET
-
-; R3 bytes of ATA string from R6:R7 to X_BUF + R5, byte pairs swapped
-inq_copy:
-        MOV    R4,#HIGH X_BUF
-        MOV    R2,#0
-        MOV    v67,#1
-        LJMP   rom_xdata_copy_swap
-
-; Next BOT state after a command answered here: 1 if the host has to clear
-; a halt first, else 3 (send the CSW)
-csw_next_state:
-        LCALL  rom_usb_ep_halted
-        MOV    A,R7
-        MOV    DPTR,#X_CMD_STATE
-        JZ     csw_next_3
-        MOV    A,#01h
-        SJMP   csw_next_set
-csw_next_3:
-        MOV    A,#03h
-csw_next_set:
-        MOVX   @DPTR,A
-        RET
 
 ; Flush the SATA and both IDE drives; R7 = 1: also STANDBY IMMEDIATE.
 ; R7 = 1 if there was any drive
@@ -1243,7 +1094,7 @@ flush_all_drives:
         MOV    v54,R7
         MOV    v56,#0
         JNB    dev_flags.0,flush_ide
-        LCALL  det_state_xor5
+        ACALL  det_state_xor5
         JZ     flush_ide
         MOV    v56,#01h
         MOV    R7,#01h
@@ -1288,116 +1139,6 @@ pata_dma_abort_all:
         LCALL  rom_wait_dma_done
         LCALL  rom_usb_bulk_rearm
         LJMP   rom_ide_8028_set1
-
-IF RC16_4K
-; READ CAPACITY(16) for SATA, block size 4096 in 4K mode (ROM always says 512)
-read_capacity16:
-        MOV    A,cdb1
-        CJNE   A,#1Fh,L_F9F5
-        SJMP   L_FA19
-L_F9F5:
-        MOV    A,cdb14
-        JNZ    L_FA1F
-        MOV    A,cdb2
-        JNZ    L_FA19
-        MOV    A,cdb3
-        JNZ    L_FA19
-        MOV    A,cdb4
-        JNZ    L_FA19
-        MOV    A,cdb5
-        JNZ    L_FA19
-        MOV    A,cdb6
-        JNZ    L_FA19
-        MOV    A,cdb7
-        JNZ    L_FA19
-        MOV    A,cdb8
-        JNZ    L_FA19
-        MOV    A,cdb9
-        JZ     L_FA1F
-L_FA19:
-        LCALL  rom_halt_bulk_in
-        MOV    R7,#01h
-        RET
-L_FA1F:
-        MOV    R6,#08h
-        MOV    R7,#00h
-        MOV    R5,#80h
-        MOV    R4,#00h
-        LCALL  rom_xdata_zero
-        MOV    DPTR,#17B1h
-        LCALL  rom_ld32_dptr
-        MOV    DPTR,#X_BUF
-        LCALL  rom_c_lstxdata
-        MOV    DPTR,#17ADh
-        LCALL  rom_ld32_dptr
-        MOV    DPTR,#0804h
-        LCALL  rom_c_lstxdata
-        MOV    R0,#92h
-        MOV    A,@R0
-        JNB    ACC.2,L_FA50
-        CLR    A
-        MOV    R7,A
-        MOV    R6,#10h
-        MOV    R5,A
-        MOV    R4,A
-        SJMP   L_FA56
-L_FA50:
-        CLR    A
-        MOV    R7,A
-        MOV    R6,#02h
-        MOV    R5,A
-        MOV    R4,A
-L_FA56:
-        MOV    DPTR,#0808h
-        LCALL  rom_c_lstxdata
-        CLR    A
-        MOV    R7,#20h
-        LCALL  rom_cmp_cbwlen
-        JNC    L_FA78
-        MOV    R6,cbw_len_b1
-        MOV    R7,cbw_len_b0
-        MOV    R5,#01h
-        LCALL  rom_dma_usb_buffer
-        CLR    A
-        MOV    cbw_len_b0,A
-        MOV    cbw_len_b1,A
-        MOV    cbw_len_b2,A
-        MOV    cbw_len_b3,A
-        SJMP   L_FA9A
-L_FA78:
-        MOV    R5,#01h
-        MOV    R7,#20h
-        MOV    R6,#00h
-        LCALL  rom_dma_usb_buffer
-        CLR    C
-        MOV    A,cbw_len_b0
-        SUBB   A,#20h
-        MOV    cbw_len_b0,A
-        MOV    A,cbw_len_b1
-        SUBB   A,#00h
-        MOV    cbw_len_b1,A
-        MOV    A,cbw_len_b2
-        SUBB   A,#00h
-        MOV    cbw_len_b2,A
-        MOV    A,cbw_len_b3
-        SUBB   A,#00h
-        MOV    cbw_len_b3,A
-L_FA9A:
-        MOV    R7,cbw_len_b0
-        MOV    R6,cbw_len_b1
-        MOV    R5,cbw_len_b2
-        MOV    R4,cbw_len_b3
-        MOV    A,R4
-        ORL    A,R5
-        ORL    A,R6
-        ORL    A,R7
-        JZ     L_FAAE
-        LCALL  rom_usb_wait_ep_ready
-        LCALL  rom_halt_bulk_in
-L_FAAE:
-        MOV    R7,#00h
-        RET
-ENDIF
 
 ; At least 250 cycles
 short_delay:
@@ -1518,27 +1259,6 @@ det_state_xor5:
 
 ; Copy the CBW at 800h to IRAM: tag (also to v2D..v30, as the ROM does),
 ; data length big endian, then flags, LUN, CDB length and CDB
-parse_cbw:
-        MOV    DPTR,#X_BUF + 4
-        MOV    R0,#v2D
-parse_cbw_byte:
-        CJNE   R0,#cbw_tag0,parse_cbw_copy
-        MOV    DPL,#LOW (X_BUF + 4)
-parse_cbw_copy:
-        MOVX   A,@DPTR
-        MOV    @R0,A
-        INC    DPTR
-        INC    R0
-        CJNE   R0,#cbw_tag3 + 1,parse_cbw_byte
-        ; the length arrived little endian at cbw_len_b3..b0
-        MOV    A,cbw_len_b3
-        XCH    A,cbw_len_b0
-        MOV    cbw_len_b3,A
-        MOV    A,cbw_len_b2
-        XCH    A,cbw_len_b1
-        MOV    cbw_len_b2,A
-        RET
-
 ; Hook 2: SATA detection. 179Dh: 1 = look for a drive (retries COMRESET
 ; until it answers), 3 = linked, 4 = identified, 5 = none
 si_ret:
@@ -1553,8 +1273,7 @@ storage_init:
 si_not_linked:
         CJNE   A,#1,si_ret
         INC    v58
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
+        ACALL  sysctl_read
         JNB    ACC.1,si_poll_det
 si_wait_det:
         ACALL  sata_det
@@ -1593,7 +1312,7 @@ si_retry:
         CJNE   A,#8,$+3
         JNC    si_ret
 si_try:
-        ACALL  sata_sig
+        LCALL  sata_sig
         JNZ    si_found
         ; COMRESET, at Gen1 from the 6th try unless retrying until found
         MOV    R7,#0
@@ -1710,15 +1429,13 @@ pm_active:
         ANL    A,#0FEh
 pm_active_set:
         MOVX   @DPTR,A
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
+        LCALL  sysctl_read
         ORL    A,#10h
         SJMP   pm_done
 pm_idle:
         CLR    dev_flags.3
         ACALL  pm_ide_modes
-        MOV    DPTR,#X_SYSCTL
-        MOVX   A,@DPTR
+        LCALL  sysctl_read
         ANL    A,#0EFh
 pm_done:
         MOVX   @DPTR,A
@@ -1734,6 +1451,268 @@ pm_ide_modes:
 ; Hook 14: swallows every ROM gpio_led_set call
 gpio_led_stub:
         RET
+
+parse_cbw:
+        MOV    DPTR,#X_BUF + 4
+        MOV    R0,#v2D
+parse_cbw_byte:
+        CJNE   R0,#cbw_tag0,parse_cbw_copy
+        MOV    DPL,#LOW (X_BUF + 4)
+parse_cbw_copy:
+        MOVX   A,@DPTR
+        MOV    @R0,A
+        INC    DPTR
+        INC    R0
+        CJNE   R0,#cbw_tag3 + 1,parse_cbw_byte
+        ; the length arrived little endian at cbw_len_b3..b0
+        MOV    A,cbw_len_b3
+        XCH    A,cbw_len_b0
+        MOV    cbw_len_b3,A
+        MOV    A,cbw_len_b2
+        XCH    A,cbw_len_b1
+        MOV    cbw_len_b2,A
+        RET
+
+
+; MODE SENSE(6)/(10) of a SATA or IDE hard disk, pages 08h and 3Fh: the ROM
+; has no caching page (hosts then assume no write cache and never send
+; SYNCHRONIZE CACHE, which the ROM turns into FLUSH CACHE). This adds one with
+; WCE to the ROM's pages; other pages stay with the ROM
+mode_sense:
+        ACALL  parse_cbw
+        ACALL  hard_disk
+        JNC    ms_rom
+        MOV    A,cdb3                   ; subpage
+        JNZ    ms_rom
+        MOV    A,cdb2
+        ANL    A,#3Fh
+        CJNE   A,#08h,ms_all
+        SJMP   ms_build
+ms_all:
+        CJNE   A,#3Fh,ms_rom
+ms_build:
+        LCALL  rom_regs_x_buf_80
+        LCALL  rom_xdata_zero
+        MOV    R4,#3                    ; table entries
+        MOV    R3,#20                   ; page bytes
+        MOV    A,cdb2
+        JNB    ACC.5,ms_header          ; 08h, else 3Fh
+        MOV    R4,#10
+        MOV    R3,#76
+ms_header:
+        MOV    R5,#4                    ; header of MODE SENSE(6)
+        MOV    A,cdb0
+        CJNE   A,#5Ah,ms_wp
+        MOV    R5,#8
+ms_wp:
+        MOV    DPH,#HIGH X_BUF
+        JNB    hw_flags.3,ms_pages
+        MOV    A,R5                     ; write protected: header byte 2 or 3
+        RR     A
+        RR     A
+        INC    A
+        MOV    DPL,A
+        MOV    A,#80h
+        MOVX   @DPTR,A
+ms_pages:
+        MOV    R2,#0
+ms_entry:
+        MOV    DPTR,#ms_table
+        MOV    A,R2
+        MOVC   A,@A+DPTR
+        ADD    A,R5
+        MOV    R1,A
+        INC    R2
+        MOV    A,R2
+        MOVC   A,@A+DPTR
+        INC    R2
+        MOV    DPH,#HIGH X_BUF
+        MOV    DPL,R1
+        MOVX   @DPTR,A
+        DJNZ   R4,ms_entry
+        ; mode data length: byte 0, or bytes 0..1, counts what follows it
+        MOV    A,R5
+        ADD    A,R3
+        MOV    R7,A
+        MOV    DPL,#0
+        CJNE   R5,#8,ms_len
+        INC    DPL
+ms_len:
+        CLR    C
+        SUBB   A,DPL
+        DEC    A
+        MOVX   @DPTR,A
+        AJMP   reply_r7
+ms_rom:
+        LJMP   rom_handle_cbw
+
+; Standard INQUIRY for a SATA or IDE hard disk. The ROM's reply has IDENTIFY
+; words 0-3 as its header (IDE, no length) and for the SATA drive the model of
+; the IDE drive it last asked. Optical drives and vendor strings from the
+; settings stay with the ROM
+inquiry:
+        ACALL  parse_cbw
+        MOV    A,cdb1
+        JB     ACC.0,ms_rom      ; EVPD
+        JB     opt_flags.7,ms_rom
+        ACALL  hard_disk
+        JNC    ms_rom
+        CJNE   A,#01h,inq_ide
+        JNB    opt_flags.0,ms_rom ; not identified (yet)
+        MOV    R6,#HIGH X_IDENTIFY      ; the ROM keeps the SATA drive's here
+        SJMP   inq_build
+inq_ide:
+        MOV    R7,cur_dev
+        LCALL  rom_pata_identify        ; to X_BUF
+        MOV    R6,#HIGH X_BUF
+inq_build:
+        ; vendor and product: the model (word 27), revision: the firmware (word 23)
+        MOV    A,R6
+        PUSH   ACC
+        MOV    R7,#36h
+        MOV    R5,#08h
+        MOV    R3,#24
+        ACALL  inq_copy
+        POP    ACC
+        MOV    R6,A
+        MOV    R7,#2Eh
+        MOV    R5,#20h
+        MOV    R3,#4
+        ACALL  inq_copy
+        ; disk, not removable, version 0 as from the ROM, format 2, 31 more bytes
+        MOV    DPTR,#X_BUF + 7
+        CLR    A
+inq_header:
+        MOVX   @DPTR,A
+        DJNZ   DPL,inq_header
+        MOVX   @DPTR,A
+        MOV    DPL,#03h
+        MOV    A,#02h
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOV    A,#1Fh
+        MOVX   @DPTR,A
+        MOV    R7,#36
+
+; Send R7 bytes of X_BUF, or what the host asked for if less; residue for the
+; rest, the bulk-in pipe halted if the host wanted more
+reply_r7:
+        MOV    v56,R7
+        CLR    A
+        LCALL  rom_cmp_cbwlen           ; C: the host wants less
+        JNC    reply_send
+        MOV    v56,cbw_len_b0
+reply_send:
+        CLR    C
+        MOV    A,cbw_len_b0
+        SUBB   A,v56
+        MOV    R7,A
+        MOV    A,cbw_len_b1
+        SUBB   A,#0
+        MOV    R6,A
+        MOV    A,cbw_len_b2
+        SUBB   A,#0
+        MOV    R5,A
+        MOV    A,cbw_len_b3
+        SUBB   A,#0
+        MOV    R4,A
+        LCALL  rom_st32_residue
+        LCALL  rom_sense_send_v56       ; halts bulk-in if the host wanted more
+; Next BOT state after a command answered here: 1 if the host has to clear
+; a halt first, else 3 (send the CSW)
+csw_next_state:
+        LCALL  rom_usb_ep_halted
+        MOV    A,R7
+        MOV    DPTR,#X_CMD_STATE
+        JZ     csw_next_3
+        MOV    A,#01h
+        SJMP   csw_next_set
+csw_next_3:
+        MOV    A,#03h
+csw_next_set:
+        MOVX   @DPTR,A
+        RET
+
+
+IF RC16_4K
+; READ CAPACITY(16) of a SATA drive with 4K emulation on its LUN: the ROM
+; gives the count of 4K sectors but 512 bytes per sector. Other service
+; actions, PMI and errors stay with the ROM
+read_cap16:
+        LCALL  parse_cbw
+        MOV    DPTR,#0280h
+        MOVX   A,@DPTR
+        JNB    ACC.3,rc16_rom
+        LCALL  rom_cur_dev_type
+        CJNE   A,#01h,rc16_rom
+        JB     dev_flags.4,rc16_rom
+        MOV    A,cdb1
+        ANL    A,#1Fh
+        CJNE   A,#10h,rc16_rom
+        MOV    A,cdb14
+        JNZ    rc16_rom
+        MOV    R0,#cdb2
+rc16_lba:
+        MOV    A,@R0
+        JNZ    rc16_rom
+        INC    R0
+        CJNE   R0,#cdb9 + 1,rc16_lba
+        ; last sector (17B1h high, 17ADh low), 4096 bytes per sector
+        MOV    R6,#HIGH X_BUF
+        MOV    R7,A
+        MOV    R4,A
+        MOV    R5,#32
+        LCALL  rom_xdata_zero
+        MOV    DPTR,#17B1h
+        LCALL  rom_ld32_dptr
+        MOV    DPTR,#X_BUF
+        LCALL  rom_c_lstxdata
+        MOV    DPTR,#17ADh
+        LCALL  rom_ld32_dptr
+        MOV    DPTR,#X_BUF + 4
+        LCALL  rom_c_lstxdata
+        MOV    DPTR,#X_BUF + 10
+        MOV    A,#10h
+        MOVX   @DPTR,A
+        MOV    R7,#32
+        SJMP   reply_r7
+rc16_rom:
+        LJMP   rom_handle_cbw
+ENDIF
+
+; Page offset, value: caching (WCE), then the ROM's control, protocol
+; specific and power condition pages
+ms_table:
+        DB      0,08h, 1,12h, 2,04h
+        DB      20,0Ah, 21,0Ah
+        DB      32,18h, 33,02h, 34,08h
+        DB      36,1Ah, 37,26h
+
+; C = 1: the CBW's LUN is a SATA or IDE hard disk (not optical), A = its
+; device type
+hard_disk:
+        LCALL  rom_cur_dev_type
+        MOV    R7,A
+        CJNE   A,#01h,hd_ide
+        MOV    C,dev_flags.4
+        CPL    C
+        RET
+hd_ide:
+        ADD    A,#0FEh                  ; 0: master, 1: slave
+        CJNE   A,#2,$+3
+        JNC    hd_ret
+        ACALL  ide_atapi
+        CPL    C
+hd_ret:
+        MOV    A,R7
+        RET
+
+; R3 bytes of ATA string from R6:R7 to X_BUF + R5, byte pairs swapped
+inq_copy:
+        MOV    R4,#HIGH X_BUF
+        MOV    R2,#0
+        MOV    v67,#1
+        LJMP   rom_xdata_copy_swap
 
 $INCLUDE(chs.a51)
 

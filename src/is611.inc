@@ -35,7 +35,6 @@ rom_wait_dma_done        CODE 641Dh
 rom_pata_dma_mode        CODE 644Ah
 rom_xdata_zero           CODE 64F4h
 rom_pata_soft_reset      CODE 651Ch
-rom_dma_usb_buffer       CODE 6544h
 rom_pata_dev_flag2       CODE 662Ch
 rom_pata_dma_abort       CODE 6671h
 rom_pata_cmd_nodata      CODE 6714h
@@ -60,6 +59,8 @@ rom_ide_read_error       CODE 1CBDh
 rom_cur_dev_type         CODE 288Eh
 rom_cmp_cbwlen_zero      CODE 2A89h
 rom_cmp_cbwlen           CODE 2A8Bh
+rom_c_ulshr              CODE 10D6h     ; Keil ?C?ULSHR: R4..R7 >>= R0
+rom_dec32_a              CODE 27EEh     ; R4..R7 = (R4..R6, A) - 1, call with A = R7
 rom_regs_x_buf_80        CODE 27FFh     ; R6:R7 = 800h, R4:R5 = 80h (for rom_xdata_zero)
 rom_pata_identify        CODE 6233h     ; IDENTIFY (PACKET) DEVICE on LUN R7, data to 800h
 rom_xdata_copy_swap      CODE 533Ah     ; R2:R3 bytes XDATA R6:R7 -> R4:R5, pairs swapped if v67 = 1
