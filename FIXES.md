@@ -39,6 +39,11 @@
   Linux used to retry until it timed out, and `probe` took minutes.
 - **Interface CRC errors report the right transfer length.**
 
+## SATA and IDE
+
+- **Each drive reports its own name.** With a SATA and an IDE drive, the SATA drive showed the IDE
+  drive's name. Model and firmware revision now come from the drive.
+
 ## Known limitations
 
 - **`is611` can't use an optical drive's disk.** With a hard disk on the adapter too, use that disk

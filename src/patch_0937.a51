@@ -475,7 +475,7 @@ main_hotplug:
         ; SATA drive plugged or unplugged: reconnect when configured, else
         ; detect the drives again
         JNB    dev_flags.0,main_hp_absent
-        ACALL  det_state_xor5
+        LCALL  det_state_xor5
         JZ     main_hp_absent
         ACALL  sata_det
         JNZ    main_again
@@ -762,7 +762,7 @@ L_F6B0:
 drive_init:
         CLR    A
         MOV    num_devices,A
-        ACALL  storage_init
+        LCALL  storage_init
         ACALL  ide_nien_clear
         LJMP   chs_bus_init
 
@@ -985,12 +985,15 @@ IF RC16_4K
         LJMP   L_F927
 prefilter_not_rc16:
 ENDIF
+        CJNE   A,#12h,prefilter_not_inq
+        SJMP   inquiry
+prefilter_not_inq:
         CJNE   A,#85h,prefilter_not16
         SJMP   prefilter_sat
 prefilter_not16:
         CJNE   A,#0A1h,to_handle_cbw
 prefilter_sat:
-        ACALL  parse_cbw
+        LCALL  parse_cbw
         LCALL  rom_cmp_cbwlen_zero
         MOV    B,A                      ; 0: no data
         LCALL  rom_cur_dev_type
@@ -1033,6 +1036,89 @@ L_F927:
         SJMP   csw_next_state
 ENDIF
 
+; Standard INQUIRY for a SATA or IDE hard disk. The ROM's reply has IDENTIFY
+; words 0-3 as its header (IDE, no length) and for the SATA drive the model of
+; the IDE drive it last asked. Optical drives and vendor strings from the
+; settings stay with the ROM
+inquiry:
+        LCALL  parse_cbw
+        MOV    A,cdb1
+        JB     ACC.0,to_handle_cbw      ; EVPD
+        JB     opt_flags.7,to_handle_cbw
+        LCALL  rom_cur_dev_type
+        CJNE   A,#01h,inq_ide
+        JB     dev_flags.4,to_handle_cbw
+        JNB    opt_flags.0,to_handle_cbw ; not identified (yet)
+        MOV    R6,#HIGH X_IDENTIFY      ; the ROM keeps the SATA drive's here
+        SJMP   inq_build
+inq_ide:
+        ADD    A,#0FEh                  ; 0: master, 1: slave
+        CJNE   A,#2,$+3
+        JNC    to_handle_cbw
+        LCALL  ide_atapi
+        JC     to_handle_cbw
+        MOV    R7,cur_dev
+        LCALL  rom_pata_identify        ; to X_BUF
+        MOV    R6,#HIGH X_BUF
+inq_build:
+        ; vendor and product: the model (word 27), revision: the firmware (word 23)
+        MOV    A,R6
+        PUSH   ACC
+        MOV    R7,#36h
+        MOV    R5,#08h
+        MOV    R3,#24
+        ACALL  inq_copy
+        POP    ACC
+        MOV    R6,A
+        MOV    R7,#2Eh
+        MOV    R5,#20h
+        MOV    R3,#4
+        ACALL  inq_copy
+        ; disk, not removable, version 0 as from the ROM, format 2, 31 more bytes
+        MOV    DPTR,#X_BUF + 7
+        CLR    A
+inq_header:
+        MOVX   @DPTR,A
+        DJNZ   DPL,inq_header
+        MOVX   @DPTR,A
+        MOV    DPL,#03h
+        MOV    A,#02h
+        MOVX   @DPTR,A
+        INC    DPTR
+        MOV    A,#1Fh
+        MOVX   @DPTR,A
+        ; send 36 bytes or what the host asked for, residue for the rest
+        MOV    v56,#36
+        CLR    A
+        MOV    R7,#36
+        LCALL  rom_cmp_cbwlen           ; C: the host wants less
+        JNC    inq_send
+        MOV    v56,cbw_len_b0
+inq_send:
+        CLR    C
+        MOV    A,cbw_len_b0
+        SUBB   A,v56
+        MOV    R7,A
+        MOV    A,cbw_len_b1
+        SUBB   A,#0
+        MOV    R6,A
+        MOV    A,cbw_len_b2
+        SUBB   A,#0
+        MOV    R5,A
+        MOV    A,cbw_len_b3
+        SUBB   A,#0
+        MOV    R4,A
+        LCALL  rom_st32_residue
+        LCALL  rom_sense_send_v56       ; halts bulk-in if the host wanted more
+        SJMP   csw_next_state
+
+; R3 bytes of ATA string from R6:R7 to X_BUF + R5, byte pairs swapped
+inq_copy:
+        MOV    R4,#HIGH X_BUF
+        MOV    R2,#0
+        MOV    v67,#1
+        LJMP   rom_xdata_copy_swap
+
 ; Next BOT state after a command answered here: 1 if the host has to clear
 ; a halt first, else 3 (send the CSW)
 csw_next_state:
@@ -1054,7 +1140,7 @@ flush_all_drives:
         MOV    v54,R7
         MOV    v56,#0
         JNB    dev_flags.0,flush_ide
-        ACALL  det_state_xor5
+        LCALL  det_state_xor5
         JZ     flush_ide
         MOV    v56,#01h
         MOV    R7,#01h
@@ -1368,7 +1454,7 @@ si_not_linked:
         MOVX   A,@DPTR
         JNB    ACC.1,si_poll_det
 si_wait_det:
-        ACALL  sata_det
+        LCALL  sata_det
         JZ     si_wait_det
 si_wait_sig:
         MOV    DPTR,#X_SATA_SIG
@@ -1379,7 +1465,7 @@ si_wait_sig:
 si_poll_det:
         MOV    v57,#100
 si_poll_det_1:
-        ACALL  sata_det
+        LCALL  sata_det
         JNZ    si_linked
         LCALL  rom_delay_1ms
         DJNZ   v57,si_poll_det_1
@@ -1404,7 +1490,7 @@ si_retry:
         CJNE   A,#8,$+3
         JNC    si_ret
 si_try:
-        LCALL  sata_sig
+        ACALL  sata_sig
         JNZ    si_found
         ; COMRESET, at Gen1 from the 6th try unless retrying until found
         MOV    R7,#0
@@ -1416,7 +1502,7 @@ si_try:
         INC    R7
 si_reset:
         LCALL  sata_comreset
-        LCALL  sata_wait_signature
+        ACALL  sata_wait_signature
         INC    v57
         SJMP   si_retry
 si_found:

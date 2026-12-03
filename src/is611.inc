@@ -60,6 +60,8 @@ rom_ide_read_error       CODE 1CBDh
 rom_cur_dev_type         CODE 288Eh
 rom_cmp_cbwlen_zero      CODE 2A89h
 rom_cmp_cbwlen           CODE 2A8Bh
+rom_pata_identify        CODE 6233h     ; IDENTIFY (PACKET) DEVICE on LUN R7, data to 800h
+rom_xdata_copy_swap      CODE 533Ah     ; R2:R3 bytes XDATA R6:R7 -> R4:R5, pairs swapped if v67 = 1
 rom_csw_ptr              CODE 2AD3h
 rom_dptr_r6_a            CODE 2ADCh
 rom_ld32_xferlen         CODE 2B20h
@@ -169,6 +171,7 @@ v63                      DATA 63h
 v64                      DATA 64h
 v65                      DATA 65h
 v66                      DATA 66h
+v67                      DATA 67h
 v6A                      DATA 6Ah
 v6B                      DATA 6Bh
 
@@ -195,6 +198,7 @@ X_SATA_SIG               EQU  0725h
 X_SATA_SSTATUS           EQU  0728h
 X_SATA_SCTL              EQU  072Ch
 X_BUF                    EQU  0800h
+X_IDENTIFY               EQU  0A00h     ; copy of the SATA drive's IDENTIFY data (build_inquiry_strings)
 X_CBW_FLAGS              EQU  080Ch
 X_CBW_LUN                EQU  080Dh
 X_CBW_CDB                EQU  080Fh
