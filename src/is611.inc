@@ -82,6 +82,7 @@ rom_pata_identify_cmd    CODE 4E66h
 rom_pata_bus_init_probe  CODE 59A9h     ; pata_bus_init from the bus probe on
 rom_pata_issue_taskfile  CODE 5B75h
 rom_pata_set_multiple_all CODE 5D41h    ; pata_set_xfer_modes after the timing setup
+rom_pata_dma_wait        CODE 539Ch     ; wait up to 3 s for 8022h.0 to clear (ends on bus reset; 1706h.5 set: abort)
 rom_pata_dma_off         CODE 668Bh     ; pata_dma_abort tail: 8028h.0 = 0
 rom_ide_select_device    CODE 67EAh
 
@@ -120,6 +121,19 @@ rom_anl_df               CODE 3E44h     ; @DPTR &= DFh
 rom_orl_10               CODE 1E3Bh     ; @DPTR |= 10h
 rom_st32_last_lba        CODE 0DFDh     ; [17ADh] = R4..R7, big endian
 rom_ld_r2r3              CODE 3B25h     ; R2, R3 = @DPTR, @DPTR+1
+rom_ld_r6_next           CODE 27D7h     ; R6 = @DPTR, DPTR+1, A = @DPTR
+rom_next_ld_r6           CODE 27D6h     ; DPTR+1, R6 = @DPTR, DPTR+1, A = @DPTR
+rom_or32                 CODE 283Ah     ; A = R4 or R5 or R6 or R7
+rom_orl_01               CODE 28CEh     ; @DPTR |= 01h
+rom_orl_02               CODE 0BF9h     ; @DPTR |= 02h
+rom_orl_08               CODE 6465h     ; @DPTR |= 08h
+rom_orl_80               CODE 392Dh     ; @DPTR |= 80h
+rom_anl_fe               CODE 0B75h     ; @DPTR &= FEh
+rom_anl_fb               CODE 472Bh     ; @DPTR &= FBh
+rom_anl_fd               CODE 0C06h     ; @DPTR &= FDh
+rom_anl_bf               CODE 4706h     ; @DPTR &= BFh
+rom_anl_7f               CODE 4A16h     ; @DPTR &= 7Fh
+rom_anl_7f_a             CODE 4A17h     ; @DPTR = A and 7Fh
 rom_ide_control          CODE 653Fh     ; DPTR = 8000h, A = [8000h]
 
 ; IRAM. Bits named where the code shows what they do.

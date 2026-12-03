@@ -51,9 +51,7 @@ main_loop:
         INC    DPTR
         MOVX   @DPTR,A
         MOV    DPTR,#0105h
-        MOVX   A,@DPTR
-        ORL    A,#80h
-        MOVX   @DPTR,A
+        LCALL  rom_orl_80
         ACALL  drive_init
         JNB    dev_flags.0,main_init_pm
         LCALL  rom_pata_any_drive
@@ -66,8 +64,7 @@ main_loop:
         MOV    DPTR,#X_IDLE_LIMIT
         LCALL  rom_c_lstxdata
 main_init_pm:
-        MOV    R7,#08h
-        LCALL  power_mode_set
+        LCALL  rom_power_active
         ACALL  sysctl_read
         JNB    ACC.1,main_init_pata
         MOV    DPTR,#0402h
@@ -79,9 +76,7 @@ main_init_pata:
         SETB   dev_flags.0
 main_init_usb:
         MOV    DPTR,#0503h
-        MOVX   A,@DPTR
-        ANL    A,#7Fh
-        MOVX   @DPTR,A
+        LCALL  rom_anl_7f
         LCALL  rom_sysctl_set5
 
 main_poll:
@@ -105,13 +100,9 @@ main_suspend_usb3:
 main_suspend_done:
         ANL    usb_evt,#0D7h
         MOV    DPTR,#0418h
-        MOVX   A,@DPTR
-        ANL    A,#0FBh
-        MOVX   @DPTR,A
+        LCALL  rom_anl_fb
         MOV    DPH,#05h
-        MOVX   A,@DPTR
-        ANL    A,#0FBh
-        MOVX   @DPTR,A
+        LCALL  rom_anl_fb
         SJMP   main_state
 main_no_suspend:
         JNB    usb_evt.0,main_state
@@ -213,8 +204,7 @@ st_idle_cbw:
         ACALL  idle_reset
 st_idle_awake:
         JB     dev_flags.3,st_idle_done
-        MOV    R7,#08h
-        LCALL  power_mode_set
+        LCALL  rom_power_active
 st_idle_done:
         CLR    opt_flags.4
         AJMP   main_tail
@@ -237,11 +227,11 @@ st_data_more:
         MOV    DPTR,#X_CMD_STATE
         MOVX   A,@DPTR
         XRL    A,#03h
-        JNZ    st_ide_ret
+        JNZ    st_main_tail
         ACALL  ld32_residue
-        JZ     st_ide_ret
+        JZ     st_main_tail
         MOV    A,cbw_flags
-        JNB    ACC.7,st_ide_ret
+        JNB    ACC.7,st_main_tail
         LCALL  rom_halt_bulk_in
         MOV    A,#01h
         AJMP   state_set
@@ -260,8 +250,7 @@ st_sata_err:
         MOV    R7,#01h
         ACALL  sata_comreset
         LCALL  rom_sata_rw_complete
-        MOV    R7,#08h
-        LCALL  power_mode_set
+        LCALL  rom_power_active
         AJMP   st_to_csw_halt
 st_sata_ok:
         LCALL  rom_residue_zero
@@ -271,13 +260,35 @@ st_sata_ok:
         AJMP   st_to_csw_halt
 st_busy:
         ACALL  idle_reset
+st_main_tail:
         AJMP   main_tail
+st_ide_busy:
+        ; PIO: the engine polls the drive's status into 8007h. BSY clear with
+        ; ERR: the drive failed the command. Without DRQ it won't send the data
+        ; the engine waits for. With DRQ (ST9235AG, Sirocco: 59h) it sends the
+        ; block anyway: stopping the engine then leaves part of it sent and the
+        ; data stage open, so let it finish (up to 3 s, the Sirocco's engine
+        ; sometimes never takes the block)
+        MOV    DPL,#07h
+        MOVX   A,@DPTR
+        ANL    A,#81h
+        XRL    A,#01h
+        JNZ    st_main_tail
+        MOVX   A,@DPTR
+        JNB    ACC.3,st_ide_fail
+        LCALL  rom_pata_dma_wait
+        MOV    DPTR,#8022h
+        MOVX   A,@DPTR
+        JNB    ACC.0,st_main_tail
+st_ide_fail:
+        ACALL  ide_stop
+        AJMP   st_pio_phase
 st_ide_end:
         LCALL  rom_ide_control
         JB     ACC.7,st_pio
         MOV    DPTR,#8022h
         MOVX   A,@DPTR
-        JB     ACC.0,st_ide_ret
+        JB     ACC.0,st_ide_busy
         MOV    A,DMA_CH
         JZ     st_ide_done
         ACALL  ld32_residue
@@ -301,17 +312,8 @@ st_ide_done:
         MOV    A,R7
         JNB    ACC.0,st_ide_ok
         ACALL  pata_dma_abort_all
-        ; the drive's error decides the sense: Linux requeues HARDWARE ERROR
-        ; without counting retries (usb-storage sets retry_hwerror), so an
-        ; IDNF or UNC as the ROM's code 9 is read again until the command
-        ; times out. Only an interface CRC error keeps code 9
         LCALL  rom_ide_read_error
-        JNB    ACC.7,st_ide_medium
-        LCALL  rom_sense_9
-        SJMP   st_to_csw
-st_ide_medium:
-        MOV    A,#05h                   ; MEDIUM ERROR
-        LCALL  rom_sense_set_a
+        ACALL  ide_err_sense
         SJMP   st_to_csw
 st_ide_ok:
         MOV    R7,cur_dev
@@ -355,13 +357,13 @@ st_pio_go:
         LCALL  rom_ide_control
         ANL    A,#7Fh
         MOVX   @DPTR,A
+st_pio_phase:
         ACALL  pata_pio_data_phase
         MOV    A,R7
         JNZ    st_ide_ret
 st_to_csw_halt:
         LCALL  csw_next_state
         AJMP   main_tail
-
 ; CSW with the sense for the code in 1701h
 st_csw:
         MOV    csw_status,#01h
@@ -506,10 +508,7 @@ ep_12_clr0:
         ADD    A,#12h
         LCALL  rom_dptr_r6_a
 clr_bit0:
-        MOVX   A,@DPTR
-        ANL    A,#0FEh
-        MOVX   @DPTR,A
-        RET
+        LJMP   rom_anl_fe
 
 ; Replaces ROM pata_pio_data_phase (hook 12 default): the IDE PIO data phase
 ; stopped (8000h.7). Settle the residue, then start the next block or finish.
@@ -549,9 +548,7 @@ pio_in_short:
         JNB    ACC.7,pio_in_ep
         MOV    DPH,#05h
 pio_in_ep:
-        MOVX   A,@DPTR
-        ORL    A,#08h
-        MOVX   @DPTR,A
+        LCALL  rom_orl_08
         LCALL  rom_usb_wait_ep_ready
         LCALL  rom_ide_8028_set1
         SJMP   pio_rest
@@ -615,12 +612,29 @@ pio_finish:
         MOVX   A,@DPTR
         JNB    ACC.5,pio_ok
         LCALL  rom_clr_bit5_sense_9
+        MOV    DPTR,#8007h              ; status from pio_status
+        MOVX   A,@DPTR
+        JNB    ACC.0,pio_done
+        ACALL  ide_err_sense
         SJMP   pio_done
 pio_ok:
         LCALL  rom_sense_clear
 pio_done:
         MOV    R7,#00h
         RET
+
+; Sense for the drive's error (latched at 8001h, DPH = 80h): only an
+; interface CRC error keeps the ROM's code 9. Linux requeues HARDWARE ERROR
+; without counting retries (usb-storage sets retry_hwerror), so an IDNF or
+; UNC as code 9 would be read again until the command times out
+ide_err_sense:
+        MOV    DPL,#01h
+        MOVX   A,@DPTR
+        JB     ACC.7,ide_err_crc
+        MOV    A,#05h                   ; MEDIUM ERROR
+        LJMP   rom_sense_set_a
+ide_err_crc:
+        LJMP   rom_sense_9
 
 ; Wait for the drive, C = ERR. On an interface CRC error (84h) the ROM
 ; updates the drive's transfer flags; it uses v56..v5B as scratch, so the
@@ -686,17 +700,23 @@ st_sata_drive_sense:
 st_sata_ata_12:
         CJNE   A,#0A1h,st_sata_ata_set
 st_sata_ata_pt:
-        MOV    A,cdb1
-        ANL    A,#01h                   ; extend
-        RR     A
-        INC    A
-        MOV    ata_ret,A                ; registers from ata_request_sense
+        ACALL  ata_ret_set
         MOV    R7,A
 st_sata_ata_set:
         MOV    A,R7
         ANL    A,#7Fh
         LCALL  rom_sense_set_a
         AJMP   st_to_csw_halt
+
+; ata_ret = 1, or 81h with the extend bit (48-bit, reserved in the 12-byte
+; form): ata_request_sense returns the ATA registers
+ata_ret_set:
+        MOV    A,cdb1
+        ANL    A,#01h
+        RR     A
+        INC    A
+        MOV    ata_ret,A
+        RET
 
 ; COMRESET; R7!=0 (or 1737h.0 already set) forces SATA Gen1 until power off
 sata_comreset:
@@ -707,9 +727,7 @@ sata_comreset:
         MOV    DPTR,#X_SATA_PHY
         MOVX   @DPTR,A
         MOV    DPTR,#0604h
-        MOVX   A,@DPTR
-        ORL    A,#01h
-        MOVX   @DPTR,A
+        LCALL  rom_orl_01
         MOV    R7,#0Ah
         LCALL  rom_delay_r7
         MOV    DPTR,#0607h
@@ -727,9 +745,7 @@ L_F6A0:
         ORL    A,#10h
         MOVX   @DPTR,A
         MOV    DPTR,#X_GEN1_LATCH
-        MOVX   A,@DPTR
-        ORL    A,#01h
-        MOVX   @DPTR,A
+        LCALL  rom_orl_01
 L_F6B0:
         MOV    DPTR,#X_SATA_PHY
         MOV    A,#13h
@@ -805,11 +821,7 @@ fix_4k_capacity:
         MOV    DPTR,#X_BUF + 0C8h       ; low byte first
         MOVX   A,@DPTR
         MOV    R7,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R6,A
-        INC    DPTR
-        MOVX   A,@DPTR
+        LCALL  rom_next_ld_r6
         MOV    R5,A
         INC    DPTR
         MOVX   A,@DPTR
@@ -856,7 +868,7 @@ usb_bus_reset:
         MOV    R7,A
         ACALL  sata_comreset
 L_F743:
-        ACALL  pata_dma_abort_all
+        ACALL  ide_stop                 ; a PIO transfer left running blocks the bus
         MOV    A,DMA_CH
         JZ     L_F759
         LCALL  rom_pata_any_drive
@@ -876,13 +888,9 @@ L_F759:
         ANL    sys_flags,#0E0h
         ACALL  idle_reset
         MOV    DPTR,#0418h
-        MOVX   A,@DPTR
-        ANL    A,#0FDh
-        MOVX   @DPTR,A
+        LCALL  rom_anl_fd
         MOV    DPTR,#0518h
-        MOVX   A,@DPTR
-        ANL    A,#0FDh
-        MOVX   @DPTR,A
+        LCALL  rom_anl_fd
         LJMP   rom_reset_cmd_state
 
 ; Replaces ROM usb_suspend: flush (and standby) all drives, chip stays awake
@@ -900,9 +908,7 @@ L_F791:
 L_F79C:
         MOV    DPTR,#0400h
 L_F79F:
-        MOVX   A,@DPTR
-        ORL    A,#08h
-        MOVX   @DPTR,A
+        LCALL  rom_orl_08
 L_F7A3:
         MOV    R7,#80h
         LCALL  rom_power_mode_set
@@ -950,11 +956,7 @@ sat_nondata_sata:
         INC    DPTR
         MOV    A,cdb2
         JNB    ACC.5,L_FIS_NO_CK        ; CK_COND: return the ATA registers
-        MOV    A,cdb1
-        ANL    A,#01h                   ; extend (reserved in the 12-byte form)
-        RR     A
-        INC    A
-        MOV    ata_ret,A                ; 1, 81h: 48-bit
+        ACALL  ata_ret_set
 L_FIS_NO_CK:
         MOV    R3,#0
         MOV    A,cdb0
@@ -1006,8 +1008,7 @@ prefilter_lun0:
         MOVX   A,@DPTR
         MOV    ACC.3,C
         MOVX   @DPTR,A
-        MOV    DPTR,#X_CBW_CDB
-        MOVX   A,@DPTR
+        LCALL  cdb_opcode
 IF RC16_4K
         CJNE   A,#9Eh,prefilter_not_rc16
         LJMP   read_cap16
@@ -1055,9 +1056,7 @@ prefilter_ide_data:
         LJMP   ide_pio_in
 prefilter_other:
         MOV    DPTR,#X_CBW_FLAGS
-        MOVX   A,@DPTR
-        ORL    A,#80h
-        MOVX   @DPTR,A
+        LCALL  rom_orl_80
 to_handle_cbw:
         LJMP   rom_handle_cbw
 
@@ -1106,6 +1105,17 @@ ide_nien_clear:
         MOVX   @DPTR,A
         LJMP   rom_delay_1ms
 
+; Abort the IDE transfer. The engine only drops a PIO transfer when switched
+; to UDMA (8000h.7), after about 0.1 ms
+ide_stop:
+        LCALL  rom_ide_control
+        ORL    A,#80h
+        MOVX   @DPTR,A
+        LCALL  rom_delay_1ms
+        ACALL  pata_dma_abort_all
+        LCALL  rom_ide_control
+        LJMP   rom_anl_7f_a
+
 pata_dma_abort_all:
         LCALL  rom_pata_dma_abort
         LCALL  rom_wait_dma_done
@@ -1144,11 +1154,7 @@ ld32_residue:
         MOV    DPTR,#X_RESIDUE
         LCALL  rom_ld32_dptr
 or32:
-        MOV    A,R4
-        ORL    A,R5
-        ORL    A,R6
-        ORL    A,R7
-        RET
+        LJMP   rom_or32
 
 ; residue += length - done
 residue_add_rest:
@@ -1292,8 +1298,8 @@ si_try:
         JC     si_reset
         INC    R7
 si_reset:
-        ACALL  sata_comreset
-        LCALL  sata_wait_signature
+        LCALL  sata_comreset
+        ACALL  sata_wait_signature
         INC    v57
         SJMP   si_retry
 si_found:
@@ -1333,9 +1339,7 @@ si_identify:
         LCALL  sata_identify
         JNC    si_identify_failed
         MOV    DPTR,#0604h
-        MOVX   A,@DPTR
-        ORL    A,#02h
-        MOVX   @DPTR,A
+        LCALL  rom_orl_02
         LCALL  rom_sata_enable_irqs
         SETB   opt_flags.1
         LJMP   rom_det_state_4
@@ -1363,10 +1367,7 @@ sig_done:
 ; v55, v56 = signature LBA mid/high; A = 0 while there is none (all FFh)
 sata_sig:
         MOV    DPTR,#X_SATA_SIG
-        MOVX   A,@DPTR
-        MOV    R6,A
-        INC    DPTR
-        MOVX   A,@DPTR
+        LCALL  rom_ld_r6_next
         MOV    v55,A
         INC    DPTR
         MOVX   A,@DPTR

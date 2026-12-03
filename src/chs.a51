@@ -96,9 +96,7 @@ chs_bus_none:
         MOVX   A,@DPTR
         JNB    ACC.5,chs_bus_none_pm
         MOV    DPTR,#8010h
-        MOVX   A,@DPTR
-        ANL    A,#0BFh
-        MOVX   @DPTR,A
+        LCALL  rom_anl_bf
 chs_bus_none_pm:
         LCALL  rom_power_active
 chs_bus_found:
@@ -158,8 +156,7 @@ chs_drive_setup:
         MOVX   A,@DPTR
         JNB    ACC.7,chs_ret        ; not present
         JB     ACC.4,chs_ret        ; ATAPI
-        MOV    R7,chs_dev
-        LCALL  rom_dev_select_r7
+        ACALL  chs_dev_sel
         MOV    chs_sel,A
         MOV    R7,A
         LCALL  rom_ide_select_device
@@ -246,8 +243,7 @@ chs_drive_mul_lo:
         INC    R0
         MOV    A,R3
         MOV    @R0,A
-        MOV    R7,chs_dev
-        LCALL  rom_dev_select_r7
+        ACALL  chs_dev_sel
         MOV    A,chs_dev
         SWAP   A
         ORL    A,#0A0h                  ; CHS addressing
@@ -365,8 +361,7 @@ chs_apply_request:
 ; the CHS geometry for the capacity, and turn READ(10)/WRITE(10) LBAs into
 ; head, cylinder, sector in CDB bytes 2..5 (byte 6 = sector marks it as CHS).
 chs_cbw:
-        MOV    DPTR,#X_CBW_CDB
-        MOVX   A,@DPTR
+        ACALL  cdb_opcode
         CJNE   A,#03h,chs_cbw_no_sense
         MOV    A,ata_ret
         JZ     chs_cbw_no_sense
@@ -442,8 +437,7 @@ chs_cbw_ide:
         INC    R0
         MOV    A,@R0
         MOVX   @DPTR,A
-        MOV    DPTR,#X_CBW_CDB
-        MOVX   A,@DPTR
+        ACALL  cdb_opcode
         ANL    A,#0FDh
         CJNE   A,#28h,chs_cbw_done
         MOV    DPTR,#X_CBW_CDB + 6
@@ -475,6 +469,12 @@ chs_cbw_ide:
         MOVX   @DPTR,A
 chs_cbw_done:
         LJMP   cbw_prefilter
+
+; A = CDB opcode, DPTR on it
+cdb_opcode:
+        MOV    DPTR,#X_CBW_CDB
+        MOVX   A,@DPTR
+        RET
 
 ; R2:R3:R4 /= R5, A = remainder
 chs_div24:
@@ -508,8 +508,7 @@ chs_div24_next:
 ; cbw_prefilter). Anything else can hang the IDE bus and is rejected.
 ; A 16-byte CDB is turned into the 12-byte layout.
 chs_sat_filter:
-        MOV    DPTR,#X_CBW_CDB
-        MOVX   A,@DPTR
+        ACALL  cdb_opcode
         CJNE   A,#85h,chs_sat_12
         ACALL  chs_sat16
         JC     chs_sat_reject
@@ -625,10 +624,14 @@ chs_sat16_byte:
 chs_sat16_map:
         DB     4, 6, 8, 10, 12, 13, 14, 10, 15  ; sources for bytes 3..11, 10 is cleared after
 
+; A = device register value of drive chs_dev, DPTR on it
+chs_dev_sel:
+        MOV    R7,chs_dev
+        LJMP   rom_dev_select_r7
+
 ; Select drive chs_dev with its device register value
 chs_select:
-        MOV    R7,chs_dev
-        LCALL  rom_dev_select_r7
+        ACALL  chs_dev_sel
         MOV    R7,A
         LJMP   rom_ide_select_device
 
@@ -892,10 +895,7 @@ pt_next_block:
         RRC    A                        ; C = ERR
         JC     pt_next_ret
         JNB    ACC.2,pt_next_fail       ; DRQ
-        MOV    DPTR,#X_XFER_DONE
-        LCALL  rom_ld32_dptr_a
-        MOV    R7,A
-        LCALL  rom_pata_rw_set_count
+        ACALL  chs_rearm
         CLR    C
 pt_next_ret:
         RET
@@ -980,6 +980,8 @@ chs_rw_carried:
         MOV    A,chs_more
         JZ     chs_rw_first
         DEC    chs_more
+; Engine: the length of the last block again
+chs_rearm:
         MOV    DPTR,#X_XFER_DONE
         LCALL  rom_ld32_dptr_a
         MOV    R7,A

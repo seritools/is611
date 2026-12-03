@@ -37,6 +37,9 @@
   at power-up, then starts without IDE.
 - **Unreadable sectors no longer look like a hang.** They are reported as a read error at once.
   Linux used to retry until it timed out, and `probe` took minutes.
+- **Failed reads and writes no longer hang.** A read or write the drive fails is reported as an
+  error at once. With UDMA, Linux used to retry until it timed out; with PIO, the adapter hung until
+  it was unplugged.
 - **Interface CRC errors report the right transfer length.**
 
 ## SATA and IDE
