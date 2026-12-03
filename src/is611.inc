@@ -60,6 +60,7 @@ rom_ide_read_error       CODE 1CBDh
 rom_cur_dev_type         CODE 288Eh
 rom_cmp_cbwlen_zero      CODE 2A89h
 rom_cmp_cbwlen           CODE 2A8Bh
+rom_regs_x_buf_80        CODE 27FFh     ; R6:R7 = 800h, R4:R5 = 80h (for rom_xdata_zero)
 rom_pata_identify        CODE 6233h     ; IDENTIFY (PACKET) DEVICE on LUN R7, data to 800h
 rom_xdata_copy_swap      CODE 533Ah     ; R2:R3 bytes XDATA R6:R7 -> R4:R5, pairs swapped if v67 = 1
 rom_csw_ptr              CODE 2AD3h

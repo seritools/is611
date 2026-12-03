@@ -241,7 +241,7 @@ st_data_more:
         MOVX   A,@DPTR
         XRL    A,#03h
         JNZ    st_ide_ret
-        ACALL  ld32_residue
+        LCALL  ld32_residue
         JZ     st_ide_ret
         MOV    A,cbw_flags
         JNB    ACC.7,st_ide_ret
@@ -285,7 +285,7 @@ st_ide_end:
         JB     ACC.0,st_ide_ret
         MOV    A,DMA_CH
         JZ     st_ide_done
-        ACALL  ld32_residue
+        LCALL  ld32_residue
         JZ     st_ide_ret
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
@@ -305,7 +305,7 @@ st_ide_done:
         LCALL  chs_wait_status
         MOV    A,R7
         JNB    ACC.0,st_ide_ok
-        ACALL  pata_dma_abort_all
+        LCALL  pata_dma_abort_all
         ; the drive's error decides the sense: Linux requeues HARDWARE ERROR
         ; without counting retries (usb-storage sets retry_hwerror), so an
         ; IDNF or UNC as the ROM's code 9 is read again until the command
@@ -339,7 +339,7 @@ st_ide_pt:
         MOV    DPTR,#1705h
         MOVX   A,@DPTR
         JNB    ACC.7,st_ide_sense       ; ROM: set for ATA pass-through
-        ACALL  residue_sub_xfer
+        LCALL  residue_sub_xfer
 st_ide_sense:
         LCALL  rom_sense_clear
 st_to_csw:
@@ -477,11 +477,11 @@ main_hotplug:
         JNB    dev_flags.0,main_hp_absent
         LCALL  det_state_xor5
         JZ     main_hp_absent
-        ACALL  sata_det
+        LCALL  sata_det
         JNZ    main_again
         SJMP   main_hp_changed
 main_hp_absent:
-        ACALL  sata_det
+        LCALL  sata_det
         JZ     main_again
 main_hp_changed:
         JB     sys_flags.0,main_hp_reconnect
@@ -541,25 +541,25 @@ pata_pio_data_phase:
         JNB    ACC.7,pio_out
         ACALL  pio_status
         JC     pio_in_err
-        ACALL  cmp32_pio
+        LCALL  cmp32_pio
         JNZ    pio_in_short
-        ACALL  ld32_residue
+        LCALL  ld32_residue
         JNZ    pio_next
 pio_in_wait:
         JB     usb_evt.1,pio_in_end
         MOV    A,DMA_CH
         JNZ    pio_in_wait
 pio_in_end:
-        ACALL  clr_pio_err
+        LCALL  clr_pio_err
         AJMP   pio_ok
 pio_in_short:
         MOV    A,v57
         ORL    A,v58
         ORL    A,v59
         JZ     pio_in_none
-        ACALL  cmp32_pio
+        LCALL  cmp32_pio
         JNC    pio_in_over
-        ACALL  short_delay
+        LCALL  short_delay
         LCALL  rom_wait_dma_done
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
@@ -575,7 +575,7 @@ pio_in_ep:
         SJMP   pio_rest
 pio_in_over:
         LCALL  rom_ide_8028_set1
-        ACALL  short_delay
+        LCALL  short_delay
         LCALL  rom_wait_dma_done
         LCALL  rom_residue_zero
         SJMP   pio_fail
@@ -583,10 +583,10 @@ pio_in_err:
         MOV    R7,#02h
         LCALL  rom_ide_read_regs
 pio_in_none:
-        ACALL  pata_dma_abort_all
+        LCALL  pata_dma_abort_all
         LCALL  rom_halt_bulk_in
 pio_rest:
-        ACALL  residue_add_rest
+        LCALL  residue_add_rest
         SJMP   pio_fail
 
 ; More data to move: next PIO block. R7 = 1
@@ -594,7 +594,7 @@ pio_next:
         LCALL  chs_rw_pio
 ; residue -= transferred; if anything is left, step the LBA on. R7 = 1
 xfer_next:
-        ACALL  residue_sub_xfer
+        LCALL  residue_sub_xfer
         JZ     xfer_next_done
         LCALL  rom_ld32_xferlen
         LCALL  rom_advance_lba
@@ -603,15 +603,15 @@ xfer_next_done:
         RET
 
 pio_out:
-        ACALL  cmp32_pio
+        LCALL  cmp32_pio
         JZ     pio_out_all
-        ACALL  pata_dma_abort_all
-        ACALL  residue_add_rest
+        LCALL  pata_dma_abort_all
+        LCALL  residue_add_rest
         MOV    R2,#10h
-        ACALL  rest_above
+        LCALL  rest_above
         JC     pio_out_halt
         MOV    R2,#04h
-        ACALL  rest_above
+        LCALL  rest_above
         JNC    pio_out_err
         MOV    DPTR,#X_SYSCTL
         MOVX   A,@DPTR
@@ -622,9 +622,9 @@ pio_out_err:
         LCALL  rom_set_1706_bit5
         SJMP   pio_out_status
 pio_out_all:
-        ACALL  ld32_residue
+        LCALL  ld32_residue
         JNZ    pio_next
-        ACALL  clr_pio_err
+        LCALL  clr_pio_err
 pio_out_status:
         ACALL  pio_status
         JNC    pio_finish
@@ -763,7 +763,7 @@ drive_init:
         CLR    A
         MOV    num_devices,A
         LCALL  storage_init
-        ACALL  ide_nien_clear
+        LCALL  ide_nien_clear
         LJMP   chs_bus_init
 
 ; IDENTIFY DEVICE (R7 = ECh) or IDENTIFY PACKET DEVICE (A1h) to the SATA
@@ -827,12 +827,12 @@ usb_bus_reset:
         MOV    R7,A
         ACALL  sata_comreset
 L_F743:
-        ACALL  pata_dma_abort_all
+        LCALL  pata_dma_abort_all
         MOV    A,DMA_CH
         JZ     L_F759
         LCALL  rom_pata_any_drive
         JZ     L_F759
-        ACALL  ide_nien_clear
+        LCALL  ide_nien_clear
         LCALL  rom_pata_soft_reset
         LCALL  chs_set_xfer_modes
 L_F759:
@@ -988,6 +988,12 @@ ENDIF
         CJNE   A,#12h,prefilter_not_inq
         SJMP   inquiry
 prefilter_not_inq:
+        CJNE   A,#1Ah,prefilter_not_ms6
+        AJMP   mode_sense
+prefilter_not_ms6:
+        CJNE   A,#5Ah,prefilter_not_ms10
+        AJMP   mode_sense
+prefilter_not_ms10:
         CJNE   A,#85h,prefilter_not16
         SJMP   prefilter_sat
 prefilter_not16:
@@ -1045,18 +1051,13 @@ inquiry:
         MOV    A,cdb1
         JB     ACC.0,to_handle_cbw      ; EVPD
         JB     opt_flags.7,to_handle_cbw
-        LCALL  rom_cur_dev_type
+        ACALL  hard_disk
+        JNC    to_handle_cbw
         CJNE   A,#01h,inq_ide
-        JB     dev_flags.4,to_handle_cbw
         JNB    opt_flags.0,to_handle_cbw ; not identified (yet)
         MOV    R6,#HIGH X_IDENTIFY      ; the ROM keeps the SATA drive's here
         SJMP   inq_build
 inq_ide:
-        ADD    A,#0FEh                  ; 0: master, 1: slave
-        CJNE   A,#2,$+3
-        JNC    to_handle_cbw
-        LCALL  ide_atapi
-        JC     to_handle_cbw
         MOV    R7,cur_dev
         LCALL  rom_pata_identify        ; to X_BUF
         MOV    R6,#HIGH X_BUF
@@ -1087,14 +1088,17 @@ inq_header:
         INC    DPTR
         MOV    A,#1Fh
         MOVX   @DPTR,A
-        ; send 36 bytes or what the host asked for, residue for the rest
-        MOV    v56,#36
-        CLR    A
         MOV    R7,#36
+
+; Send R7 bytes of X_BUF, or what the host asked for if less; residue for the
+; rest, the bulk-in pipe halted if the host wanted more
+reply_r7:
+        MOV    v56,R7
+        CLR    A
         LCALL  rom_cmp_cbwlen           ; C: the host wants less
-        JNC    inq_send
+        JNC    reply_send
         MOV    v56,cbw_len_b0
-inq_send:
+reply_send:
         CLR    C
         MOV    A,cbw_len_b0
         SUBB   A,v56
@@ -1110,7 +1114,106 @@ inq_send:
         MOV    R4,A
         LCALL  rom_st32_residue
         LCALL  rom_sense_send_v56       ; halts bulk-in if the host wanted more
-        SJMP   csw_next_state
+        AJMP   csw_next_state
+
+; MODE SENSE(6)/(10) of a SATA or IDE hard disk, pages 08h and 3Fh: the ROM
+; has no caching page (hosts then assume no write cache and never send
+; SYNCHRONIZE CACHE, which the ROM turns into FLUSH CACHE). This adds one with
+; WCE to the ROM's pages; other pages stay with the ROM
+mode_sense:
+        LCALL  parse_cbw
+        ACALL  hard_disk
+        JNC    ms_rom
+        MOV    A,cdb3                   ; subpage
+        JNZ    ms_rom
+        MOV    A,cdb2
+        ANL    A,#3Fh
+        CJNE   A,#08h,ms_all
+        SJMP   ms_build
+ms_all:
+        CJNE   A,#3Fh,ms_rom
+ms_build:
+        LCALL  rom_regs_x_buf_80
+        LCALL  rom_xdata_zero
+        MOV    R4,#3                    ; table entries
+        MOV    R3,#20                   ; page bytes
+        MOV    A,cdb2
+        JNB    ACC.5,ms_header          ; 08h, else 3Fh
+        MOV    R4,#10
+        MOV    R3,#76
+ms_header:
+        MOV    R5,#4                    ; header of MODE SENSE(6)
+        MOV    A,cdb0
+        CJNE   A,#5Ah,ms_wp
+        MOV    R5,#8
+ms_wp:
+        MOV    DPH,#HIGH X_BUF
+        JNB    hw_flags.3,ms_pages
+        MOV    A,R5                     ; write protected: header byte 2 or 3
+        RR     A
+        RR     A
+        INC    A
+        MOV    DPL,A
+        MOV    A,#80h
+        MOVX   @DPTR,A
+ms_pages:
+        MOV    R2,#0
+ms_entry:
+        MOV    DPTR,#ms_table
+        MOV    A,R2
+        MOVC   A,@A+DPTR
+        ADD    A,R5
+        MOV    R1,A
+        INC    R2
+        MOV    A,R2
+        MOVC   A,@A+DPTR
+        INC    R2
+        MOV    DPH,#HIGH X_BUF
+        MOV    DPL,R1
+        MOVX   @DPTR,A
+        DJNZ   R4,ms_entry
+        ; mode data length: byte 0, or bytes 0..1, counts what follows it
+        MOV    A,R5
+        ADD    A,R3
+        MOV    R7,A
+        MOV    DPL,#0
+        CJNE   R5,#8,ms_len
+        INC    DPL
+ms_len:
+        CLR    C
+        SUBB   A,DPL
+        DEC    A
+        MOVX   @DPTR,A
+        AJMP   reply_r7
+ms_rom:
+        LJMP   rom_handle_cbw
+
+; Page offset, value: caching (WCE), then the ROM's control, protocol
+; specific and power condition pages
+ms_table:
+        DB      0,08h, 1,12h, 2,04h
+        DB      20,0Ah, 21,0Ah
+        DB      32,18h, 33,02h, 34,08h
+        DB      36,1Ah, 37,26h
+
+; C = 1: the CBW's LUN is a SATA or IDE hard disk (not optical), A = its
+; device type
+hard_disk:
+        LCALL  rom_cur_dev_type
+        MOV    R7,A
+        CJNE   A,#01h,hd_ide
+        MOV    C,dev_flags.4
+        CPL    C
+        RET
+hd_ide:
+        ADD    A,#0FEh                  ; 0: master, 1: slave
+        CJNE   A,#2,$+3
+        JNC    hd_ret
+        LCALL  ide_atapi
+        CPL    C
+hd_ret:
+        MOV    A,R7
+        RET
 
 ; R3 bytes of ATA string from R6:R7 to X_BUF + R5, byte pairs swapped
 inq_copy:
@@ -1454,7 +1557,7 @@ si_not_linked:
         MOVX   A,@DPTR
         JNB    ACC.1,si_poll_det
 si_wait_det:
-        LCALL  sata_det
+        ACALL  sata_det
         JZ     si_wait_det
 si_wait_sig:
         MOV    DPTR,#X_SATA_SIG
@@ -1465,7 +1568,7 @@ si_wait_sig:
 si_poll_det:
         MOV    v57,#100
 si_poll_det_1:
-        LCALL  sata_det
+        ACALL  sata_det
         JNZ    si_linked
         LCALL  rom_delay_1ms
         DJNZ   v57,si_poll_det_1

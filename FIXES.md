@@ -43,6 +43,8 @@
 
 - **Each drive reports its own name.** With a SATA and an IDE drive, the SATA drive showed the IDE
   drive's name. Model and firmware revision now come from the drive.
+- **The drive's write cache gets flushed.** Hosts didn't know about the cache and never flushed it,
+  so data could still sit in the drive's cache after unmounting.
 
 ## Known limitations
 

@@ -672,7 +672,7 @@ ata_request_sense:
         MOV    R2,#HIGH IDE_REGS        ; 2: IDE registers saved by ide_check_cond
 ata_sense_sata:
         MOV    ata_ret,#0
-        LCALL  parse_cbw
+        ACALL  parse_cbw
         MOV    DPTR,#X_BUF
         MOV    A,#72h                   ; current, descriptor format
         MOVX   @DPTR,A
@@ -807,7 +807,7 @@ ide_pio_in:
 ; the bulk-in halt and then reads the CSW
 pt_fail:
         LCALL  pata_dma_abort_all
-        LCALL  residue_sub_xfer
+        ACALL  residue_sub_xfer
 ide_pio_fail:
         ACALL  ide_check_cond
         LCALL  rom_halt_bulk_in
