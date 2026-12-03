@@ -57,6 +57,8 @@
 - **`flash` checks the chip and the files** before it writes, and always saves a backup first.
   `flash --restore` writes a backup back.
 - **`reset` works without an IDE hard disk** on the adapter.
+- **`standby`** (also `spindown`) spins the drive down, IDE and SATA. `bench` wakes a drive in
+  standby first, and reads past any cache on Windows too.
 - **Overview of SATA drives too** (`is611 <disk>`): model, firmware, ATA version, link speed, size,
   rotation, NCQ and TRIM. `bench` works with them as well.
 - **Each drive is accessible separately** (SATA, IDE master, IDE slave, numbered in that order).

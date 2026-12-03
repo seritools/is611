@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::mem::{offset_of, size_of, zeroed};
 use std::ptr::{null, null_mut};
-use std::time::Instant;
+use std::fs::{File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
 
 use anyhow::{Result, bail};
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
@@ -14,8 +15,8 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, SYSTEMTIME,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_BEGIN, FILE_SHARE_READ, FILE_SHARE_WRITE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, OPEN_EXISTING,
-    ReadFile, SetFilePointerEx,
+    CreateFileW, FILE_FLAG_NO_BUFFERING, FILE_SHARE_READ, FILE_SHARE_WRITE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+    OPEN_EXISTING,
 };
 use windows_sys::Win32::Storage::IscsiDisc::{IOCTL_SCSI_PASS_THROUGH, SCSI_PASS_THROUGH};
 use windows_sys::Win32::System::IO::DeviceIoControl;
@@ -26,7 +27,7 @@ use windows_sys::Win32::System::Ioctl::{
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::UI::Shell::IsUserAnAdmin;
 
-use crate::scsi::{AlignedBuf, Data, cdb_hex};
+use crate::scsi::{Data, cdb_hex};
 
 pub type DiskId = u32;
 
@@ -187,23 +188,13 @@ impl Disk {
     }
 
     /// Sequential 64 KB reads from the start of the disk for a few seconds
-    pub fn read_speed(&self, seconds: f64) -> Option<f64> {
-        let mut buf = AlignedBuf::new(65536);
-        // SAFETY: plain calls on our handle and buffer
-        unsafe {
-            SetFilePointerEx(self.h, 0, null_mut(), FILE_BEGIN);
-            let mut total = 0usize;
-            let start = Instant::now();
-            while start.elapsed().as_secs_f64() < seconds {
-                let mut got = 0u32;
-                let b = buf.as_mut();
-                if ReadFile(self.h, b.as_mut_ptr(), b.len() as u32, &mut got, null_mut()) == 0 || got == 0 {
-                    return None;
-                }
-                total += got as usize;
-            }
-            Some(total as f64 / 1e6 / start.elapsed().as_secs_f64())
-        }
+    /// The disk for reading past any cache (needs aligned buffers)
+    pub fn open_direct(&self) -> std::io::Result<File> {
+        OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_NO_BUFFERING)
+            .open(format!("\\\\.\\PhysicalDrive{}", self.n))
     }
 }
 

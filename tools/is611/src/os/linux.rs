@@ -1,16 +1,14 @@
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
-use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 
-use crate::scsi::{AlignedBuf, Data, cdb_hex};
+use crate::scsi::{Data, cdb_hex};
 
 pub type DiskId = String;
 
@@ -184,20 +182,9 @@ impl Disk {
         }
     }
 
-    pub fn read_speed(&self, seconds: f64) -> Option<f64> {
-        // O_DIRECT, so a second run does not measure the page cache
-        let mut file = OpenOptions::new().read(true).custom_flags(libc::O_DIRECT).open(&self.path).ok()?;
-        let mut buf = AlignedBuf::new(65536);
-        let mut total = 0usize;
-        let start = Instant::now();
-        while start.elapsed().as_secs_f64() < seconds {
-            let got = file.read(buf.as_mut()).ok()?;
-            if got == 0 {
-                return None;
-            }
-            total += got;
-        }
-        Some(total as f64 / 1e6 / start.elapsed().as_secs_f64())
+    /// The disk for reading past the page cache (needs aligned buffers)
+    pub fn open_direct(&self) -> std::io::Result<File> {
+        OpenOptions::new().read(true).custom_flags(libc::O_DIRECT).open(&self.path)
     }
 }
 

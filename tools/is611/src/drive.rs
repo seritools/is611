@@ -1,6 +1,7 @@
 //! Commands for the drives behind the adapter
 
 use std::collections::BTreeMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,7 @@ use anyhow::Result;
 use crate::adapter::{Adapter, DEV_SELECT, DEV_TABLE, GEOMETRY, IDE_CONTROL, LUN_TYPE, PIO_REQUEST, SSTATUS, UDMA_MODE};
 use crate::identify::{self as id, word};
 use crate::os::{self, DiskId, disk_label};
+use crate::scsi::AlignedBuf;
 use crate::{Mode, confirm};
 
 #[derive(Clone, Copy)]
@@ -61,7 +63,8 @@ fn current_mode(a: &Adapter, found: &[Drive], index: usize, data: Option<&[u8]>,
 
 /// What the adapter uses now, the size is what the OS sees
 fn geometry_text(a: &Adapter, drive: Drive, data: Option<&[u8]>) -> Result<String> {
-    let size = id::size_text(a.capacity()? as u64, 512);
+    let (sectors, sector_size) = a.capacity()?;
+    let size = id::size_text(sectors, sector_size as u64);
     if drive.lba {
         return Ok(format!("LBA ({size})"));
     }
@@ -173,9 +176,42 @@ pub fn show_sata(a: &Adapter) -> Result<()> {
     Ok(())
 }
 
+/// MB/s of 64 KB reads from the start of the disk, past any cache
+fn read_speed(a: &Adapter, seconds: f64) -> Option<f64> {
+    let mut file = a.d.open_direct().ok()?;
+    let mut buf = AlignedBuf::new(65536);
+    // Untimed, it wakes a drive in standby (that can take seconds). The middle
+    // of the disk, the start can still be in the drive's buffer
+    let (sectors, sector_size) = a.capacity().ok()?;
+    let middle = (sectors * sector_size as u64 / 2) & !0xFFFF;
+    file.seek(SeekFrom::Start(middle)).ok()?;
+    file.read(buf.as_mut()).ok().filter(|&got| got > 0)?;
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let mut total = 0usize;
+    let start = Instant::now();
+    while start.elapsed().as_secs_f64() < seconds {
+        match file.read(buf.as_mut()) {
+            Ok(0) | Err(_) => return None,
+            Ok(got) => total += got,
+        }
+    }
+    Some(total as f64 / 1e6 / start.elapsed().as_secs_f64())
+}
+
+/// STANDBY IMMEDIATE, like hdparm -y
+pub fn standby(a: &Adapter) -> i32 {
+    if a.ata_nondata(0xE0) {
+        println!("The drive is in standby, the next access spins it up.");
+        0
+    } else {
+        println!("The drive refused STANDBY IMMEDIATE.");
+        1
+    }
+}
+
 pub fn bench(a: &Adapter) -> Result<i32> {
     println!("Reading for a few seconds...");
-    match a.d.read_speed(3.0) {
+    match read_speed(a, 3.0) {
         Some(speed) => {
             println!("Reading:  {speed:.2} MB/s");
             Ok(0)
@@ -387,7 +423,7 @@ pub fn confirm_geometry(a: &Adapter, drive: Drive, c: u32, h: u8, s: u8) -> Resu
     a.poke(GEOMETRY + 16 * drive.index as u16, &mailbox)?;
 
     os::reload_disk(&a.d, held);
-    println!("Geometry set to {c}/{h}/{s}, {} sectors", a.capacity()?);
+    println!("Geometry set to {c}/{h}/{s}, {} sectors", a.capacity()?.0);
     Ok(0)
 }
 

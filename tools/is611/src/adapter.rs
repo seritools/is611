@@ -80,12 +80,25 @@ impl Adapter {
         self.d.cmd(&vcdb(0x01, 1, addr as u32), Data::Out(data), 3).map(drop)
     }
 
-    pub fn capacity(&self) -> Result<u32> {
+    /// Sectors and sector size the host sees
+    pub fn capacity(&self) -> Result<(u64, u32)> {
         let mut cdb = [0u8; 10];
         cdb[0] = 0x25; // READ CAPACITY(10)
         let r = self.d.cmd(&cdb, Data::In(8), 10)?;
         // Last sector number, then the sector size
-        Ok(u32::from_be_bytes(r[..4].try_into()?) + 1)
+        let last = u32::from_be_bytes(r[..4].try_into()?);
+        let size = u32::from_be_bytes(r[4..8].try_into()?);
+        if last != u32::MAX {
+            return Ok((last as u64 + 1, size));
+        }
+
+        // Over 2 TB: READ CAPACITY(16)
+        let mut cdb = [0u8; 16];
+        cdb[0] = 0x9E;
+        cdb[1] = 0x10;
+        cdb[13] = 32;
+        let r = self.d.cmd(&cdb, Data::In(32), 10)?;
+        Ok((u64::from_be_bytes(r[..8].try_into()?) + 1, u32::from_be_bytes(r[8..12].try_into()?)))
     }
 
     pub fn name(&self) -> Result<String> {
@@ -115,6 +128,17 @@ impl Adapter {
         cdb[8] = 0xA0; // device, the patch sets the drive bit
         cdb[9] = 0xEC;
         self.d.cmd(&cdb, Data::In(512), 5).ok()
+    }
+
+    /// An ATA command without data through ATA PASS-THROUGH(12), true if the
+    /// drive took it
+    pub fn ata_nondata(&self, command: u8) -> bool {
+        let mut cdb = [0u8; 12];
+        cdb[0] = 0xA1;
+        cdb[1] = 3 << 1; // protocol 3: no data
+        cdb[8] = 0xA0;
+        cdb[9] = command;
+        self.d.cmd(&cdb, Data::None, 40).is_ok()
     }
 
     /// With CDB byte 6 set the patch passes head, cylinder and sector in

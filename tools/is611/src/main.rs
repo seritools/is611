@@ -50,6 +50,9 @@ The settings are lost when the adapter loses power or is reset!";
 enum Command {
     /// Measure the read speed (disk only)
     Bench,
+    /// Spin the drive down, the next access spins it up (disk only)
+    #[command(visible_alias = "spindown")]
+    Standby,
     /// Find the geometry with test reads, then set it (IDE CHS drives only)
     Probe,
     /// Set this geometry, for example 615/4/17 (IDE CHS drives only)
@@ -232,6 +235,7 @@ fn run(cli: Cli) -> Result<i32> {
         return match cli.command {
             None => drive::show_sata(&a).map(|_| 0),
             Some(Command::Bench) => drive::bench(&a),
+            Some(Command::Standby) => Ok(drive::standby(&a)),
             _ => {
                 println!("{} is the SATA drive, this command is for IDE drives only.", disk_label(&id));
                 Ok(1)
@@ -248,6 +252,7 @@ fn run(cli: Cli) -> Result<i32> {
     match cli.command {
         None => drive::show(&a, &found, d).map(|_| 0),
         Some(Command::Bench) => drive::bench(&a),
+        Some(Command::Standby) => Ok(drive::standby(&a)),
         Some(Command::Mode { mode }) => drive::set_mode(&a, &found, d, &mode),
         Some(Command::Block { sectors }) => drive::set_block(&a, d, sectors),
         Some(Command::Probe) if drive::is_chs(d) => drive::probe_geometry(&a, d),

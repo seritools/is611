@@ -74,6 +74,7 @@ Run it from a command prompt as administrator, with the drive connected:
 | `is611 monitor`               | IDE, SATA | show every IS611 that comes online (Ctrl+C stops) |
 | `is611 <number>`              | IDE, SATA | show the drive, IDENTIFY data and transfer mode   |
 | `is611 <number> bench`        | IDE, SATA | measure the read speed                            |
+| `is611 <number> standby`      | IDE, SATA | spin the drive down, the next access spins it up  |
 | `is611 <number> probe`        | IDE CHS   | find the geometry and set it                      |
 | `is611 <number> chs 615/4/17` | IDE CHS   | set a geometry by hand                            |
 | `is611 <number> mode udma 2`  | IDE       | use Ultra DMA mode 2 (0 to 6)                     |
