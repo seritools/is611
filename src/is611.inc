@@ -102,8 +102,8 @@ rom_nop4_ret             CODE 4ACBh     ; 4 NOPs
 rom_sata_enable_irqs     CODE 2814h     ; 713h &= F7h, &= BFh; 717h |= 08h, |= 40h
 rom_set_732_bit0         CODE 28CBh     ; [732h] |= 1
 rom_clr_v62_v66          CODE 2808h     ; A = 0, v62..v66 = 0
-rom_dev_flags_r7         CODE 3B8Dh     ; A = [1707h + 15 * R7] (R7 <= 1)
-rom_dev_select_r7        CODE 3BD5h     ; A = [1725h + R7]
+rom_dev_flags_r7         CODE 3B8Dh     ; DPTR = 1707h + 15 * R7, A = @DPTR (uses B)
+rom_dev_select_r7        CODE 3BD5h     ; DPTR = 1725h + R7, A = @DPTR
 rom_ld32b_residue        CODE 3B1Ch     ; R0..R3 = [17A1h], big endian
 rom_sysctl_set5          CODE 5C9Ah     ; [100h] |= 20h
 rom_h2d_fis_header       CODE 3D69h     ; [9058h] = 27h, [9059h] = 80h, DPTR = 9059h
@@ -112,6 +112,15 @@ rom_cbw_len_r4r7         CODE 2ACAh     ; R4..R7 = CBW length
 rom_ep_base              CODE 2B3Eh     ; R0 = 8Eh, R6 = [8Dh], A = [8Eh]
 rom_residue_zero         CODE 5B1Ch     ; [17A1h] = 0 (32 bit), A = 0
 rom_anl7f_pulse_402      CODE 2AF6h     ; @DPTR &= 7Fh, [402h] = 5 then 0
+rom_sense_set_a          CODE 1CB8h     ; [1701h] = A
+rom_cmd_state_a          CODE 038Ch     ; [179Eh] = A
+rom_power_active         CODE 50B9h     ; R7 = 8, power_mode_set
+rom_ide_wait_bsy         CODE 603Dh     ; R7 = 80h, ide_wait_not_busy
+rom_anl_df               CODE 3E44h     ; @DPTR &= DFh
+rom_orl_10               CODE 1E3Bh     ; @DPTR |= 10h
+rom_st32_last_lba        CODE 0DFDh     ; [17ADh] = R4..R7, big endian
+rom_ld_r2r3              CODE 3B25h     ; R2, R3 = @DPTR, @DPTR+1
+rom_ide_control          CODE 653Fh     ; DPTR = 8000h, A = [8000h]
 
 ; IRAM. Bits named where the code shows what they do.
 usb_evt                  DATA 20h       ; 0 setup packet, 1 bus reset, 3 suspend (USB 2),

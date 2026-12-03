@@ -44,8 +44,7 @@ chs_bus_init:
 chs_bus_alone:
         ; end the reset ide_nien_clear started (8000h.3 = RESET-), as
         ; rom_pata_soft_reset leaves it; its second reset would cost another 31 s
-        MOV    DPTR,#8000h
-        MOVX   A,@DPTR
+        LCALL  rom_ide_control
         ORL    A,#0Ah
         MOVX   @DPTR,A
         ACALL  chs_bus_select
@@ -101,8 +100,7 @@ chs_bus_none:
         ANL    A,#0BFh
         MOVX   @DPTR,A
 chs_bus_none_pm:
-        MOV    R7,#8
-        LCALL  rom_power_mode_set
+        LCALL  rom_power_active
 chs_bus_found:
         CLR    A
         MOV    R7,A
@@ -125,19 +123,15 @@ chs_bus_select:
 
 ; Wait up to R4:R5 ms for BSY to clear, A = status
 chs_bus_status:
-        MOV    R7,#80h
-        LCALL  rom_ide_wait_not_busy
+        LCALL  rom_ide_wait_bsy
         MOV    A,R7
         RET
 
 ; C = 1: IDE drive A (0: master, 1: slave) is ATAPI
+; (DPTR on its table entry; R7, B changed)
 ide_atapi:
-        MOV    B,#15
-        MUL    AB
-        ADD    A,#LOW DEV_TABLE
-        MOV    DPL,A
-        MOV    DPH,#HIGH DEV_TABLE
-        MOVX   A,@DPTR
+        MOV    R7,A
+        LCALL  rom_dev_flags_r7
         MOV    C,ACC.4
         RET
 
@@ -164,11 +158,8 @@ chs_drive_setup:
         MOVX   A,@DPTR
         JNB    ACC.7,chs_ret        ; not present
         JB     ACC.4,chs_ret        ; ATAPI
-        MOV    A,chs_dev
-        ADD    A,#LOW DEV_SELECT
-        MOV    DPL,A
-        MOV    DPH,#HIGH DEV_SELECT
-        MOVX   A,@DPTR
+        MOV    R7,chs_dev
+        LCALL  rom_dev_select_r7
         MOV    chs_sel,A
         MOV    R7,A
         LCALL  rom_ide_select_device
@@ -255,10 +246,8 @@ chs_drive_mul_lo:
         INC    R0
         MOV    A,R3
         MOV    @R0,A
-        MOV    A,chs_dev
-        ADD    A,#LOW DEV_SELECT
-        MOV    DPL,A
-        MOV    DPH,#HIGH DEV_SELECT
+        MOV    R7,chs_dev
+        LCALL  rom_dev_select_r7
         MOV    A,chs_dev
         SWAP   A
         ORL    A,#0A0h                  ; CHS addressing
@@ -353,17 +342,13 @@ chs_pio2_timing:
         MOVX   @DPTR,A
         SJMP   chs_iordy_on
 chs_pio_auto:
-        MOV    DPTR,#IDE_CONTROL
-        MOVX   A,@DPTR
+        LCALL  rom_ide_control
         JNB    ACC.4,chs_pio2_timing
 chs_pio_ret:
         RET
 chs_iordy_on:
         MOV    DPTR,#IDE_CONTROL
-        MOVX   A,@DPTR
-        ORL    A,#10h
-        MOVX   @DPTR,A
-        RET
+        LJMP   rom_orl_10
 
 ; PIO_REQUEST bit 6: reprogram the transfer mode now
 chs_apply_request:
@@ -437,11 +422,12 @@ chs_cbw_ide:
         MOV    chs_heads,@R0
         ; drive table +5..+8: capacity the ROM reports
         MOV    A,R6
-        MOV    B,#15
-        MUL    AB
-        ADD    A,#LOW (DEV_TABLE + 5)
-        MOV    DPL,A
-        MOV    DPH,#HIGH DEV_TABLE
+        ACALL  ide_atapi
+        INC    DPTR
+        INC    DPTR
+        INC    DPTR
+        INC    DPTR
+        INC    DPTR
         CLR    A
         MOVX   @DPTR,A
         INC    DPTR
@@ -464,11 +450,7 @@ chs_cbw_ide:
         MOVX   A,@DPTR
         JNZ    chs_cbw_done             ; already CHS
         MOV    DPTR,#X_CBW_CDB + 3
-        MOVX   A,@DPTR
-        MOV    R2,A
-        INC    DPTR
-        MOVX   A,@DPTR
-        MOV    R3,A
+        LCALL  rom_ld_r2r3
         INC    DPTR
         MOVX   A,@DPTR
         MOV    R4,A
@@ -645,11 +627,8 @@ chs_sat16_map:
 
 ; Select drive chs_dev with its device register value
 chs_select:
-        MOV    A,chs_dev
-        ADD    A,#LOW DEV_SELECT
-        MOV    DPL,A
-        MOV    DPH,#HIGH DEV_SELECT
-        MOVX   A,@DPTR
+        MOV    R7,chs_dev
+        LCALL  rom_dev_select_r7
         MOV    R7,A
         LJMP   rom_ide_select_device
 
@@ -852,12 +831,7 @@ ide_check_cond:
         MOV    R2,#7
         ACALL  ide_copy_regs
         MOV    DPTR,#IDE_REGS + 38h     ; HOB 0 for a 28-bit command
-        CLR    A
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOVX   @DPTR,A
-        INC    DPTR
-        MOVX   @DPTR,A
+        LCALL  rom_zero3
         MOV    DPL,#LOW (IDE_REGS + 3Dh)
         MOVX   @DPTR,A
         MOV    ata_ret,#2
@@ -875,9 +849,7 @@ ide_check_cond:
         MOV    ata_ret,#82h
 ide_check_done:
         MOV    A,#1
-        MOV    DPTR,#X_SENSE_CODE
-        MOVX   @DPTR,A
-        RET
+        LJMP   rom_sense_set_a
 
 ; Device control register = A
 ide_devctl:
