@@ -12,6 +12,11 @@ Everything goes through one program, `is611` (`is611.exe` on Windows).
 
 Originally based on oerg866's IS611 CHS patch for firmware 0923.
 
+## Addressing the slop in the room
+
+This is fully vibecoded by Claude. Again, read the disclaimer. I tested with ~15 IDE drives ranging
+from 85 MB to 250 GB, a handful of SATA drives, and a handful of optical drives.
+
 ## Linux
 
 Everything below works the same on Linux, with these differences:
@@ -107,3 +112,32 @@ not used by the adapter" in the drive overview). Reads are several times faster 
 old drive is a lot slower than expected, turn it on with the `block` command.
 
 Some drives are also faster at a low PIO mode (PIO 0 or 1 rather than 2), so try `mode pio 0` too.
+
+## Building
+
+Needs Rust with Cargo.
+
+### The tool
+
+```plain
+cargo build --release
+```
+
+This builds `target/release/is611` (`is611.exe` on Windows).
+
+### The firmware
+
+The firmware is assembled with ASEM-51 1.3 by W.W. Heinz. Unpack it into `asem51/` in this folder
+(`asem51/asem`, or `asem51/asem.exe` on Windows), or point the `ASEM` environment variable at the
+`asem` binary. Then run:
+
+```plain
+cargo run -p is611-dev -- build
+```
+
+This assembles `src/` into `out/settings_0937.bin` and `out/patch_0937.bin` (plus `.hex` and
+`.lst` listings) and reports how many bytes the patch has left. Flash them with:
+
+```plain
+is611 <disk> flash out/settings_0937.bin out/patch_0937.bin
+```
